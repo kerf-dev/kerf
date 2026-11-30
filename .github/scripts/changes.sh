@@ -34,7 +34,7 @@ fi
 # Everything below is a git pathspec (space-separated; globbing is off so the patterns reach git intact);
 # ":(glob)" lets ** cross directories. `common` triggers every area: the pipeline itself and the build plumbing.
 set -f
-common='.github/workflows/ci.yaml .github/scripts Makefile make .golangci.yml'
+common='.github/workflows/ci.yaml .github/scripts Makefile make .golangci.yml .dockerignore'
 go="$common :(glob)**/*.go go.mod go.sum api cmd internal tools db deploy dev dashboards docs/contracts test testdata"
 openapi="$common api/openapi"
 web="$common web api/openapi"

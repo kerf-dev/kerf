@@ -57,7 +57,7 @@ jobs:
         run: .github/scripts/changes.sh
 
   go:
-    name: go (build, vet, lint, test, generate)
+    name: go (build, vet, lint, test, generate)   # vet runs inside golangci-lint (govet)
     needs: changes
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -114,8 +114,6 @@ jobs:
             go-${{ runner.os }}-${{ hashFiles('go.sum', '.golangci.yml', 'make/common.mk') }}-
             go-${{ runner.os }}-
       - run: make build
-        if: env.RUN == 'true'
-      - run: make vet
         if: env.RUN == 'true'
       - run: make lint
         if: env.RUN == 'true'
@@ -298,11 +296,44 @@ jobs:
       # Exposes the Actions cache credentials to later steps, for buildx's type=gha cache (RELEASE_CACHE).
       - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
         if: env.RUN == 'true'
-      # Both platforms need no QEMU: the Go images cross-compile and the web image has no RUN in its
+      # The Go images copy binaries that Go cross-compiles on the runner (make release-bins), so the Go caches
+      # make the image build fast. Main saves them (linux amd64/arm64, and darwin from release-cli); pull
+      # requests and release tags restore the newest main entry. The release's publish job restores the same key.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: env.RUN == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Restore the Go release caches
+        id: gocache
+        if: env.RUN == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: gorel-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            gorel-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            gorel-${{ runner.os }}-
+            go-${{ runner.os }}-
+      # Both platforms need no QEMU: the Go binaries cross-compile and the web image has no RUN in its
       # runtime stage (docs/release.md).
       - name: Build the images (${{ env.PLATFORMS }})
         if: env.RUN == 'true'
         run: make release-dry VERSION=0.0.0-ci PLATFORMS="$PLATFORMS" RELEASE_CACHE=ci
+      # Checks the four release binaries build, and fills the cache the release uses for them.
+      - name: Build the command-line tool for every release platform
+        if: env.RUN == 'true'
+        run: make release-cli VERSION=0.0.0-ci
+      - name: Save the Go release caches
+        if: env.RUN == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
       - name: No relevant changes
         if: env.RUN != 'true' && needs.changes.result == 'success'
         run: echo "images - no relevant changes, skipped" | tee -a "$GITHUB_STEP_SUMMARY"
