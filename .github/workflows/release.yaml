@@ -7,7 +7,7 @@ name: release
 #      them to GitHub Container Registry: ghcr.io/<owner>/kerf/<image>:X.Y.Z and
 #      oci://ghcr.io/<owner>/kerf/charts/<chart>, the charts defaulting to these images;
 #   3. cosign signs every image and chart by digest (keyless, this workflow's GitHub OIDC identity);
-#   4. the kerf command-line tool is built for linux and darwin (amd64, arm64) and cosign signs each binary
+#   4. the kerf command-line tool is built for linux (amd64, arm64) and cosign signs each binary
 #      (`cosign sign-blob`, keyless, a .sigstore.json bundle next to it);
 #   5. the Artifact Hub repository metadata (artifacthub-repo.yml) is pushed as the `artifacthub.io` tag of the
 #      umbrella chart's repository, so the listing on artifacthub.io stays current;

@@ -5,11 +5,11 @@
 #   make release-cli VERSION=0.3.0       build the four release binaries into bin/release/cli (nothing is pushed
 #                                        or signed here; the release workflow signs them with cosign)
 #
-# The release binaries are named kerf_<version>_<os>_<arch>, for linux and darwin on amd64 and arm64, with the
+# The release binaries are named kerf_<version>_<os>_<arch>, for linux on amd64 and arm64, with the
 # version set at build time (`kerf version`), and listed in kerf_SHA256SUMS.
 
 CLI_DIR       ?= $(LOCALBIN)/release/cli
-CLI_PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+CLI_PLATFORMS ?= linux/amd64 linux/arm64
 CLI_LDFLAGS    = -s -w -X main.version=$(VERSION)
 CLI_SHA256    ?= $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo "shasum -a 256")
 
@@ -24,7 +24,7 @@ test-cli: ## Tests of the kerf command and the report package.
 	$(GO) test $(GOFLAGS) -cover ./cmd/kerf/... ./internal/report/...
 
 .PHONY: release-cli
-release-cli: ## Build the kerf binaries for linux and darwin (amd64, arm64) and their checksums into bin/release/cli.
+release-cli: ## Build the kerf binaries for linux (amd64, arm64) and their checksums into bin/release/cli.
 	@mkdir -p $(CLI_DIR)
 	@set -e; for p in $(CLI_PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; out=$(CLI_DIR)/kerf_$(VERSION)_$${os}_$${arch}; \
