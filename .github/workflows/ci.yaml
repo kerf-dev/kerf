@@ -299,6 +299,8 @@ jobs:
       # The Go images copy binaries that Go cross-compiles on the runner (make release-bins), so the Go caches
       # make the image build fast. Main saves them (linux amd64 and arm64); pull
       # requests and release tags restore the newest main entry. The release's publish job restores the same key.
+      # The paths are the go job's paths (golangci-lint included): actions/cache versions an entry by its paths,
+      # so the go- fallback below matches only with the same list.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: env.RUN == 'true'
         with:
@@ -312,6 +314,7 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
+            ~/.cache/golangci-lint
           key: gorel-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
             gorel-${{ runner.os }}-${{ hashFiles('go.sum') }}-
@@ -333,6 +336,7 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
+            ~/.cache/golangci-lint
           key: ${{ steps.gocache.outputs.cache-primary-key }}
       - name: No relevant changes
         if: env.RUN != 'true' && needs.changes.result == 'success'
