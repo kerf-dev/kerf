@@ -43,3 +43,4 @@ tilt_modules/
 /.venv-docs/
 /_docs-site/
 /_site/
+__pycache__/
