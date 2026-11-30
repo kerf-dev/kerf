@@ -23,7 +23,7 @@ in `audit_events` (`db/migrations/0001_init.sql`), counts them in `kerf_actions_
 |---|---|---|
 | `applied` | A change became live: resize accepted by the kubelet (in-place) or pod template patched and rollout started (rollout). One event per workload change, covering all changed containers. | `RecommendationApplied`, `ApprovedOnce` |
 | `skipped` | The agent deliberately did not act and nothing is wrong: mode is not `auto-patch`, the change is too small, or the recommendation does not match the current policy. | `ModeOff`, `ModeAudit`, `NoSignificantChange`, `RecommendationStale` |
-| `blocked` | A guardrail prevented a change the mode would allow. | `LearningPeriod`, `LowConfidence`, `Cooldown`, `HPACoupled`, `Throttled`, `OOMKilled`, `FreezeWindow`, `OutsideMaintenanceWindow`, `UnsupportedNode`, `RestartPolicyRequired`, `JVMFixedHeap`, `HubUnreachable`, `SingleReplicaUnsafe`, `PodDisruptionBudget`, `Paused` |
+| `blocked` | A guardrail prevented a change the mode would allow. | `LearningPeriod`, `LowConfidence`, `Cooldown`, `HPACoupled`, `Throttled`, `OOMKilled`, `FreezeWindow`, `OutsideMaintenanceWindow`, `UnsupportedNode`, `RestartPolicyRequired`, `JVMFixedHeap`, `HubUnreachable`, `SingleReplicaUnsafe`, `RolloutUnhealthy`, `PodDisruptionBudget`, `Paused` |
 | `fallback` | An `in-place` change switched to `rollout`. | `ResizeInfeasible`, `ResizeDeferredTimeout` |
 | `rolled_back` | The health watch restored the previous values. | `OOMKills`, `Restarts`, `Throttling` |
 | `released` | The workload left `auto-patch`; field ownership was released so Argo CD restores Git values. | `ModeChanged` |
@@ -64,6 +64,7 @@ the `metav1.Condition` reasons on `RightsizingRecommendation.status`, and to the
 | `HubUnreachable` | No fresh recommendation because the hub cannot be reached; nothing new is applied. |
 | `Paused` | Automation of the cluster (or of the whole fleet) is paused in the hub (`GET /v1/clusters/{cluster}/config`, `flags.paused`). Behaves like the cluster-wide freeze: no change and no release of field ownership; health-watch rollbacks still run. `details.pauseScope` is `cluster` or `fleet`. |
 | `SingleReplicaUnsafe` | The workload is single-replica (Deployment/StatefulSet with `replicas: 1`, or a PodDisruptionBudget that allows 0 disruptions) and the change would leave it without a Ready pod: the in-place resize restarts a container (`resizePolicy: RestartContainer`), or the rollout has no surge (needs maxSurge ≥ 1 and maxUnavailable 0; Recreate and StatefulSets never qualify). Also when an in-place fallback to such a rollout is refused (`details.fallbackReason`). Opt in with the annotation `kerf.getkerf.dev/allow-disruption: "true"`. |
+| `RolloutUnhealthy` | The current rollout of the workload is not complete and healthy: a rollout in progress, old replicas still running (for example a new ReplicaSet that crash-loops), updated replicas not available, or a progress deadline exceeded. The agent applies nothing and retries on the next reconcile. |
 | `PodDisruptionBudget` | A PodDisruptionBudget refused (or the API server held) the eviction of an outdated pod of an `OnDelete` StatefulSet after its template was patched; the agent retries (`details.pod`). |
 | `ResizeInfeasible` | Pod resize status `Infeasible`. |
 | `ResizeDeferredTimeout` | Pod resize stayed `Deferred` longer than `apply.fallbackAfter`. |

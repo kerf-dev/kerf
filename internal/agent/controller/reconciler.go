@@ -470,7 +470,7 @@ func (w *run) decide() (ctrl.Result, error) {
 		Containers:    w.containersForEval(),
 		LastAppliedAt: lastApplied, RolledBackAt: rolledBack, Tolerance: r.Cfg.Tolerance,
 		RolledBackResources: w.rolledBackResources(), Disruption: disruption,
-		Paused: w.paused, PauseMessage: w.pauseMsg,
+		Paused: w.paused, PauseMessage: w.pauseMsg, Unhealthy: workload.RolloutUnhealthy(w.obj),
 	}
 	w.hpa.guardrailInput(&in)
 	dec := guardrails.Evaluate(in)
@@ -1323,7 +1323,7 @@ func isBlockedReason(r string) bool {
 	case v1alpha1.ReasonLearningPeriod, v1alpha1.ReasonLowConfidence, v1alpha1.ReasonCooldown, v1alpha1.ReasonHPACoupled,
 		v1alpha1.ReasonThrottled, v1alpha1.ReasonOOMKilled, v1alpha1.ReasonFreezeWindow, v1alpha1.ReasonOutsideMaintenanceWindow,
 		v1alpha1.ReasonUnsupportedNode, v1alpha1.ReasonRestartPolicyRequired, v1alpha1.ReasonHubUnreachable,
-		v1alpha1.ReasonSingleReplicaUnsafe, v1alpha1.ReasonPodDisruptionBudget, v1alpha1.ReasonPaused:
+		v1alpha1.ReasonSingleReplicaUnsafe, v1alpha1.ReasonPodDisruptionBudget, v1alpha1.ReasonPaused, v1alpha1.ReasonRolloutUnhealthy:
 		return true
 	}
 	return false

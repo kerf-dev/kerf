@@ -14,6 +14,7 @@
 //  5. nothing left to change                    -> skipped NoSignificantChange (or the refusal)
 //  6. cooldown since the last change / rollback -> blocked Cooldown
 //  7. single replica without a disruption-free way to apply -> blocked SingleReplicaUnsafe
+//  8. current rollout not complete and healthy  -> blocked RolloutUnhealthy
 package guardrails
 
 import (
@@ -84,6 +85,8 @@ type Input struct {
 	// new is applied. PauseMessage describes it.
 	Paused       bool
 	PauseMessage string
+	// Unhealthy says why the workload's current rollout is not complete and healthy ("" = it is).
+	Unhealthy string
 }
 
 // Refusal is a per-resource guardrail that removed part of a change.
@@ -202,6 +205,10 @@ func Evaluate(in Input) Decision {
 	}
 	if why := singleReplicaUnsafe(in, changes); why != "" {
 		d.Outcome, d.Reason, d.Message = Blocked, v1alpha1.ReasonSingleReplicaUnsafe, why
+		return d
+	}
+	if in.Unhealthy != "" {
+		d.Outcome, d.Reason, d.Message = Blocked, v1alpha1.ReasonRolloutUnhealthy, "workload not healthy: "+in.Unhealthy
 		return d
 	}
 	if in.Strategy == v1alpha1.StrategyDeferred {

@@ -87,3 +87,16 @@ func TestSingleReplicaUnsafeForFallback(t *testing.T) {
 		t.Fatalf("nil disruption: %s", why)
 	}
 }
+
+// TestRolloutUnhealthy: a workload whose rollout is not healthy gets no new change.
+func TestRolloutUnhealthy(t *testing.T) {
+	in := base()
+	in.Unhealthy = "rollout in progress: 1 old replicas still running"
+	if d := Evaluate(in); d.Outcome != Blocked || d.Reason != v1alpha1.ReasonRolloutUnhealthy || !strings.Contains(d.Message, "1 old replicas") {
+		t.Fatalf("decision %+v", d)
+	}
+	in.Rec = rec("300m", "256Mi", "", "") // nothing to change wins
+	if d := Evaluate(in); d.Outcome != Skipped {
+		t.Fatalf("nothing to change: %+v", d)
+	}
+}
