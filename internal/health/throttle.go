@@ -27,8 +27,12 @@ type ThrottleQuery struct {
 	Namespace  string
 	Pods       []corev1.Pod
 	Containers []string
-	// Since is the start of the window (the change); the window ends now.
+	// Since is the start of the window; the window ends at Until (zero = now).
 	Since time.Time
+	Until time.Time
+	// PodPattern, when set, selects the pods by name regex instead of Pods (the pods from before
+	// the change, which a rollout replaced).
+	PodPattern string
 	// State keeps per-watch baselines for sources that read raw counters.
 	State *watchState
 }
@@ -90,6 +94,9 @@ func ThrottlingQuerySelector(q ThrottleQuery, window time.Duration, ms *MetricsS
 	for _, p := range q.Pods {
 		pods = append(pods, regexp.QuoteMeta(p.Name))
 	}
+	if q.PodPattern != "" {
+		pods = []string{q.PodPattern}
+	}
 	ctrs := make([]string, 0, len(q.Containers))
 	for _, c := range q.Containers {
 		ctrs = append(ctrs, regexp.QuoteMeta(c))
@@ -97,17 +104,26 @@ func ThrottlingQuerySelector(q ThrottleQuery, window time.Duration, ms *MetricsS
 	parts := append(ms.matchers(q.Cluster), fmt.Sprintf("namespace=%q", q.Namespace), fmt.Sprintf("pod=~%q", strings.Join(pods, "|")),
 		fmt.Sprintf("container=~%q", strings.Join(ctrs, "|")))
 	sel := "{" + strings.Join(parts, ",") + "}"
-	w := fmt.Sprintf("%ds", int(window.Seconds()))
-	return fmt.Sprintf(`sum(increase(container_cpu_cfs_throttled_periods_total%s[%s])) / sum(increase(container_cpu_cfs_periods_total%s[%s]))`+
-		` and sum(increase(container_cpu_cfs_periods_total%s[%s])) >= %d`, sel, w, sel, w, sel, w, minPeriods)
+	w := fmt.Sprintf("[%ds]", int(window.Seconds()))
+	if !q.Until.IsZero() {
+		if off := int(time.Since(q.Until).Seconds()); off > 0 {
+			w += fmt.Sprintf(" offset %ds", off)
+		}
+	}
+	return fmt.Sprintf(`sum(increase(container_cpu_cfs_throttled_periods_total%s%s)) / sum(increase(container_cpu_cfs_periods_total%s%s))`+
+		` and sum(increase(container_cpu_cfs_periods_total%s%s)) >= %d`, sel, w, sel, w, sel, w, minPeriods)
 }
 
 // Ratio implements ThrottleSource.
 func (p *PromSource) Ratio(ctx context.Context, q ThrottleQuery) (float64, bool, error) {
-	if len(q.Pods) == 0 || len(q.Containers) == 0 {
+	if (len(q.Pods) == 0 && q.PodPattern == "") || len(q.Containers) == 0 {
 		return 0, false, nil
 	}
-	window := time.Since(q.Since).Truncate(time.Second)
+	until := q.Until
+	if until.IsZero() {
+		until = time.Now()
+	}
+	window := until.Sub(q.Since).Truncate(time.Second)
 	u, err := url.Parse(strings.TrimRight(p.URL, "/") + "/api/v1/query")
 	if err != nil {
 		return 0, false, err
@@ -175,6 +191,9 @@ func (c *CadvisorSource) Name() string { return "cadvisor" }
 func (c *CadvisorSource) Ratio(ctx context.Context, q ThrottleQuery) (float64, bool, error) {
 	if q.State == nil {
 		return 0, false, errors.New("cadvisor: no watch state")
+	}
+	if !q.Until.IsZero() || q.PodPattern != "" {
+		return 0, false, nil // ponytail: kubelet counters have no history, so no baseline from cAdvisor
 	}
 	want := map[string]bool{}
 	for _, ctr := range q.Containers {

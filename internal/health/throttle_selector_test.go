@@ -1,6 +1,7 @@
 package health
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -29,5 +30,14 @@ func TestThrottlingQuerySelector(t *testing.T) {
 	got = ThrottlingQuerySelector(q, 5*time.Minute, &MetricsSelector{})
 	if !strings.Contains(got, `{namespace="shop",`) {
 		t.Errorf("no cluster label: %s", got)
+	}
+}
+
+func TestThrottlingQueryBaseline(t *testing.T) {
+	q := ThrottleQuery{Cluster: "c", Namespace: "shop", PodPattern: `api-[a-z0-9]+-[a-z0-9]+`, Containers: []string{"app"},
+		Until: time.Now().Add(-10 * time.Minute)}
+	got := ThrottlingQuery(q, 5*time.Minute)
+	if !strings.Contains(got, `pod=~"api-[a-z0-9]+-[a-z0-9]+"`) || !regexp.MustCompile(`\[300s\] offset (599|600)s`).MatchString(got) {
+		t.Errorf("baseline query: %s", got)
 	}
 }

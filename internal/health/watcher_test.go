@@ -377,15 +377,17 @@ func TestInPlaceRestartsRollback(t *testing.T) {
 	}
 }
 
-// TestThrottlingRollback: the throttling ratio exceeds the threshold after a cpu decrease.
+// TestThrottlingRollback: the throttling ratio exceeds the threshold after a cpu limit decrease.
 func TestThrottlingRollback(t *testing.T) {
 	needEnv(t)
 	const name = "throttled-rollout"
 	throttle.set(name, 0.6)
+	target := rec("app", "100m", "256Mi")
+	target.Limits = rl("500m", "256Mi")
 	d, _ := setup(t, fixture{name: name, strategy: v1alpha1.StrategyRollout,
 		template: req("500m", "256Mi"), podValues: req("100m", "256Mi"),
-		previous: v1alpha1.ContainerResources{Name: "app", Requests: rl("500m", "256Mi"), Limits: rl("", "256Mi")},
-		target:   rec("app", "100m", "256Mi")})
+		previous: v1alpha1.ContainerResources{Name: "app", Requests: rl("500m", "256Mi"), Limits: rl("1", "256Mi")},
+		target:   target})
 	wantRolledBack(t, name, v1alpha1.ReasonThrottling)
 	// RolledBack is recorded before the restore; the event follows the restore.
 	eventually(t, 10*time.Second, "rolled_back event", func() error {

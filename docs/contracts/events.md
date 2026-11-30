@@ -108,7 +108,7 @@ the `metav1.Condition` reasons on `RightsizingRecommendation.status`, and to the
 | `resources` | if specific | `cpu`, `memory`, or both. Empty means the whole workload. |
 | `containers` | for applied/rolled_back | `from` = values before, `to` = values after. Only changed resources are listed. |
 | `message` | no | Human-readable, ≤ 1024 chars. |
-| `details` | no | String map; well-known keys: `oomKills`, `restarts`, `throttlingRatio`, `watchDuration`, `resizeStatus`, `previousMode`, `newMode`, `error`; on `applied` with HPA coordination `hpa`, `hpaResource`, `hpaTargetFrom`, `hpaTargetTo` (percent); on `applied`/`ApprovedOnce` `approvalId`, `approvedBy`; on `blocked`/`Paused` `pauseScope`. |
+| `details` | no | String map; well-known keys: `oomKills`, `restarts`, `throttlingRatio`, `baselineRatio`, `watchDuration`, `resizeStatus`, `previousMode`, `newMode`, `error`; on `applied` with HPA coordination `hpa`, `hpaResource`, `hpaTargetFrom`, `hpaTargetTo` (percent); on `applied`/`ApprovedOnce` `approvalId`, `approvedBy`; on `blocked`/`Paused` `pauseScope`. |
 
 The hub adds `cluster` (from the URL path) and `receivedAt` when it stores an event; both are returned
 by `GET /v1/audit`.
