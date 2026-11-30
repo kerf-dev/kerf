@@ -12,6 +12,25 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-11-30
+
+A patch release with no database migration, chart value or CRD change. Upgrade the hub with your current values,
+then the agents: the rollback and guardrail fixes are in the agent.
+
+### Fixed
+
+- Health watch: a throttling rollback now needs a CPU limit that the change set or lowered. A change of CPU requests
+  only can no longer cause one. The throttling window skips the first `health.minThrottlingWindow` (default 2m)
+  after the change, which is container startup. The ratio must also be above the ratio of the same window length
+  before the change. The `rolled_back` event adds `baselineRatio` (#98, #102).
+- Agent: no change is applied to a workload whose current rollout is not complete and healthy, for example a new
+  ReplicaSet that crash-loops. The decision is `blocked` with the new reason `RolloutUnhealthy`, and the agent
+  tries again on the next reconcile. Before, the health watch blamed the change for the old failure and rolled it
+  back with `Restarts` (#99, #100).
+- Workload page: the container table shows the values that run now (**Live**, from the agent), next to the
+  recommendation snapshot (**Before**) and the recommendation. A note says when the max-change guardrail applied
+  only part of the change (#97, #101).
+
 ## [0.4.4] - 2026-11-26
 
 A patch release with no database migration, chart value or CRD change. Upgrade the hub with your current values to
