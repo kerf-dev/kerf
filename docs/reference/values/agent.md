@@ -70,7 +70,7 @@ The values of the `agent` component chart. In the `kerf` chart they sit under `a
 | `health.enabled` | boolean | `true` |  |
 | `health.checkInterval` | string | `15s` |  |
 | `health.metricsURL` | string | `http://victoria-metrics.hub.svc:8428` | Prometheus-compatible endpoint for the CPU throttling ratio (the hub's VictoriaMetrics). Empty disables throttling-based rollback unless cadvisorFallback is on. |
-| `health.minThrottlingWindow` | string | `2m` |  |
+| `health.minThrottlingWindow` | string | `2m` | Startup period after a change that the throttling ratio skips. Throttling is evaluated only for a CPU limit the change set or lowered, after twice this, against the ratio before. |
 | `health.clusterLabel` | string | `cluster` | The cluster's metrics binding at metricsURL: label clusterLabel = clusterLabelValue (default: clusterName; clusterLabel "" = no cluster matcher) plus extra PromQL matchers such as 'env="prod"'. The hub's install snippet fills these from the cluster's binding. |
 | `health.clusterLabelValue` | string | `""` |  |
 | `health.extraMatchers` | array | `[]` |  |
