@@ -113,6 +113,7 @@ records its events there too ([events contract](../contracts/events.md)).
 | `FreezeWindow`, `OutsideMaintenanceWindow`, `Paused` | A freeze window, a deferred strategy waiting for its window, or automation paused under **Admin → Automation**. |
 | `UnsupportedNode`, `RestartPolicyRequired`, `JVMFixedHeap` | The node or container does not allow an in-place change: [apply strategies](../concepts/apply-strategies.md), [JVM](../concepts/jvm.md). |
 | `SingleReplicaUnsafe` | The change would leave a single replica without a ready pod. Opt in with the annotation `kerf.getkerf.dev/allow-disruption: "true"`. |
+| `RolloutUnhealthy` | The workload's current rollout is not healthy, for example a new ReplicaSet that crash-loops. Fix the rollout; the agent applies the change after it completes. |
 | `HubUnreachable` | The agent cannot reach the hub: [Agent not connecting](#agent-not-connecting). |
 | `rolled_back`: `OOMKills`, `Restarts`, `Throttling` | The health watch restored the old values. The thresholds are in `guardrails.rollback` ([rollback](../concepts/rollback.md)). Check the workload before you raise the cap. |
 

@@ -159,6 +159,9 @@ const (
 	// ReasonSingleReplicaUnsafe: single-replica workload and the change would leave it without a
 	// Ready pod; opt in with AnnotationAllowDisruption.
 	ReasonSingleReplicaUnsafe = "SingleReplicaUnsafe"
+	// ReasonRolloutUnhealthy: the workload's current rollout is not complete and healthy (a
+	// rollout in progress, a crash-looping new ReplicaSet); the agent retries.
+	ReasonRolloutUnhealthy = "RolloutUnhealthy"
 	// ReasonPodDisruptionBudget: a PodDisruptionBudget refused the eviction of an OnDelete
 	// StatefulSet pod; the agent retries.
 	ReasonPodDisruptionBudget = "PodDisruptionBudget"

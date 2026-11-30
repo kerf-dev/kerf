@@ -264,3 +264,70 @@ func ResizePolicy(c corev1.Container, res corev1.ResourceName) corev1.ResourceRe
 	}
 	return corev1.NotRequired
 }
+
+// RolloutUnhealthy returns why the workload's current rollout is not complete and healthy, or ""
+// (the checks of kubectl rollout status). A change applied to such a workload would start another
+// rollout of a broken workload, and the health watch would blame the change for the old failure.
+func RolloutUnhealthy(obj client.Object) string {
+	og := observedGeneration(obj)
+	if og == 0 {
+		return "" // ponytail: no status at all (no workload controller ran yet, envtest); nothing to judge
+	}
+	if obj.GetGeneration() > og {
+		return "the controller has not observed the latest spec yet"
+	}
+	switch o := obj.(type) {
+	case *appsv1.Deployment:
+		want := int32(1)
+		if o.Spec.Replicas != nil {
+			want = *o.Spec.Replicas
+		}
+		s := o.Status
+		for _, c := range s.Conditions {
+			if c.Type == appsv1.DeploymentProgressing && c.Reason == "ProgressDeadlineExceeded" {
+				return "rollout exceeded its progress deadline: " + c.Message
+			}
+		}
+		switch {
+		case s.UpdatedReplicas < want:
+			return fmt.Sprintf("rollout in progress: %d of %d replicas updated", s.UpdatedReplicas, want)
+		case s.Replicas > s.UpdatedReplicas:
+			return fmt.Sprintf("rollout in progress: %d old replicas still running", s.Replicas-s.UpdatedReplicas)
+		case s.AvailableReplicas < s.UpdatedReplicas:
+			return fmt.Sprintf("%d of %d updated replicas available", s.AvailableReplicas, s.UpdatedReplicas)
+		}
+	case *appsv1.StatefulSet:
+		want := int32(1)
+		if o.Spec.Replicas != nil {
+			want = *o.Spec.Replicas
+		}
+		s := o.Status
+		if s.ReadyReplicas < want {
+			return fmt.Sprintf("%d of %d replicas ready", s.ReadyReplicas, want)
+		}
+		if o.Spec.UpdateStrategy.Type != appsv1.OnDeleteStatefulSetStrategyType && s.UpdateRevision != s.CurrentRevision {
+			return fmt.Sprintf("rollout in progress: %d of %d replicas updated", s.UpdatedReplicas, want)
+		}
+	case *appsv1.DaemonSet:
+		s := o.Status
+		if s.UpdatedNumberScheduled < s.DesiredNumberScheduled {
+			return fmt.Sprintf("rollout in progress: %d of %d pods updated", s.UpdatedNumberScheduled, s.DesiredNumberScheduled)
+		}
+		if s.NumberAvailable < s.DesiredNumberScheduled {
+			return fmt.Sprintf("%d of %d pods available", s.NumberAvailable, s.DesiredNumberScheduled)
+		}
+	}
+	return ""
+}
+
+func observedGeneration(obj client.Object) int64 {
+	switch o := obj.(type) {
+	case *appsv1.Deployment:
+		return o.Status.ObservedGeneration
+	case *appsv1.StatefulSet:
+		return o.Status.ObservedGeneration
+	case *appsv1.DaemonSet:
+		return o.Status.ObservedGeneration
+	}
+	return obj.GetGeneration() // CronJob: no rollout
+}
