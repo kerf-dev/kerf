@@ -145,6 +145,8 @@ health:
   # Prometheus-compatible endpoint for the CPU throttling ratio (the hub's VictoriaMetrics).
   # Empty disables throttling-based rollback unless cadvisorFallback is on.
   metricsURL: http://victoria-metrics.hub.svc:8428
+  # Startup period after a change that the throttling ratio skips. Throttling is evaluated
+  # only for a CPU limit the change set or lowered, after twice this, against the ratio before.
   minThrottlingWindow: 2m
   # The cluster's metrics binding at metricsURL: label clusterLabel = clusterLabelValue
   # (default: clusterName; clusterLabel "" = no cluster matcher) plus extra PromQL matchers such as

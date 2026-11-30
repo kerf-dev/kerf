@@ -12,14 +12,18 @@ these:
 |---|---|---|---|
 | OOM kills | `oomKills`: `1` | The change touched memory | Memory |
 | Container restarts, for any reason | `restarts`: `3` | The change touched CPU or memory | Every resource the change touched |
-| CPU throttling ratio | `throttlingRatio`: `"0.25"` | The change touched CPU | CPU |
+| CPU throttling ratio | `throttlingRatio`: `"0.25"` | The change set or lowered a CPU limit | CPU |
 
 - OOM kills and restarts come from pod status. They are counted from the change, across all pods of the workload,
   and a breach is acted on as soon as the pod status changes.
-- The throttling ratio is the share of CFS periods in which the container was throttled since the change. Kerf reads
-  it with PromQL from a Prometheus-compatible endpoint (the agent value `health.metricsURL`). It starts to count
-  two minutes after the change, and only once the window holds at least 300 CFS periods. With no endpoint
-  configured, throttling does not trigger a rollback, unless you enable `health.cadvisorFallback`.
+- The throttling ratio is the share of CFS periods in which the container was throttled. Throttling comes from the
+  CPU limit, so a change of CPU requests only never triggers it. Kerf reads the ratio with PromQL from a
+  Prometheus-compatible endpoint (the agent value `health.metricsURL`). The window skips the first two minutes after
+  the change (container startup, `health.minThrottlingWindow`), so the first check is four minutes after the change.
+  The window must hold at least 300 CFS periods. Kerf also reads the ratio of the same window length before the
+  change. The ratio after the change must be above that baseline, else the change did not make throttling worse.
+  With no endpoint configured, throttling does not trigger a rollback, unless you enable
+  `health.cadvisorFallback`. The cAdvisor fallback has no history, so it checks without a baseline.
 
 You set the thresholds in a policy:
 

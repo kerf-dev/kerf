@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/kerf-dev/kerf/api/v1alpha1"
+	"github.com/kerf-dev/kerf/internal/agent/policy"
 )
 
 func rl(cpu, mem string) corev1.ResourceList {
@@ -236,4 +238,57 @@ type fakeThrottle struct {
 func (f fakeThrottle) Name() string { return "fake" }
 func (f fakeThrottle) Ratio(context.Context, ThrottleQuery) (float64, bool, error) {
 	return f.ratio, f.ok, nil
+}
+
+// baselineThrottle returns after for the window since the change and before for the baseline.
+type baselineThrottle struct{ after, before float64 }
+
+func (b baselineThrottle) Name() string { return "baseline" }
+func (b baselineThrottle) Ratio(_ context.Context, q ThrottleQuery) (float64, bool, error) {
+	if q.Until.IsZero() {
+		return b.after, true, nil
+	}
+	if b.before < 0 {
+		return 0, false, nil
+	}
+	return b.before, true, nil
+}
+
+func TestEvaluateThrottling(t *testing.T) {
+	applied := time.Now().Add(-10 * time.Minute)
+	prev := []v1alpha1.ContainerResources{{Name: "app", Requests: rl("500m", ""), Limits: rl("1", "")}}
+	reqOnly := v1alpha1.ContainerRecommendation{ContainerResources: v1alpha1.ContainerResources{Name: "app", Requests: rl("250m", ""), Limits: rl("1", "")}}
+	lowered := v1alpha1.ContainerRecommendation{ContainerResources: v1alpha1.ContainerResources{Name: "app", Requests: rl("250m", ""), Limits: rl("500m", "")}}
+	raised := v1alpha1.ContainerRecommendation{ContainerResources: v1alpha1.ContainerResources{Name: "app", Requests: rl("250m", ""), Limits: rl("2", "")}}
+	for _, tc := range []struct {
+		name   string
+		target v1alpha1.ContainerRecommendation
+		src    baselineThrottle
+		window time.Duration
+		want   bool
+	}{
+		{"request-only change", reqOnly, baselineThrottle{0.9, -1}, 2 * time.Minute, false},
+		{"limit raised", raised, baselineThrottle{0.9, -1}, 2 * time.Minute, false},
+		{"limit lowered, no baseline", lowered, baselineThrottle{0.6, -1}, 2 * time.Minute, true},
+		{"limit lowered, above baseline", lowered, baselineThrottle{0.6, 0.3}, 2 * time.Minute, true},
+		{"limit lowered, not above baseline", lowered, baselineThrottle{0.6, 0.6}, 2 * time.Minute, false},
+		{"limit lowered, under threshold", lowered, baselineThrottle{0.2, -1}, 2 * time.Minute, false},
+		{"still in startup", lowered, baselineThrottle{0.9, -1}, 6 * time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &Watcher{Throttle: tc.src, Log: slog.New(slog.DiscardHandler), Cfg: Config{MinThrottlingWindow: tc.window}}
+			rsr := &v1alpha1.RightsizingRecommendation{
+				Spec: v1alpha1.RightsizingRecommendationSpec{Containers: []v1alpha1.ContainerRecommendation{tc.target},
+					TargetRef: v1alpha1.TargetRef{Kind: "Deployment", Name: "api"}},
+				Status: v1alpha1.RightsizingRecommendationStatus{Previous: prev, AppliedAt: &metav1.Time{Time: applied}}}
+			b := w.evaluate(context.Background(), rsr, policy.Effective{ThrottlingRatio: 0.25}, Signals{}, []string{"cpu"},
+				[]corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "api-1"}}}, &watchState{throttle: map[string]counter{}}, time.Now())
+			if got := b != nil; got != tc.want {
+				t.Fatalf("breach = %v, want %v (%+v)", got, tc.want, b)
+			}
+		})
+	}
+	if got := podPattern("Deployment", "a.b"); got != `a\.b-[a-z0-9]+-[a-z0-9]+` {
+		t.Errorf("podPattern = %s", got)
+	}
 }

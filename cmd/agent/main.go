@@ -209,7 +209,7 @@ func run(args []string) error {
 		metricsURL       = fs.String("metrics-url", "http://victoria-metrics.hub.svc:8428", "Prometheus-compatible endpoint for the CPU throttling ratio; empty disables it")
 		metricsTokenFile = fs.String("metrics-token-file", "", "optional bearer token file for --metrics-url")
 		cadvisorFallback = fs.Bool("health-cadvisor-fallback", false, "read throttling from the kubelets' cAdvisor (needs nodes/proxy) when --metrics-url fails")
-		minThrottleWin   = fs.Duration("health-min-throttling-window", 2*time.Minute, "time after a change before throttling is evaluated")
+		minThrottleWin   = fs.Duration("health-min-throttling-window", 2*time.Minute, "startup period after a change that the throttling ratio skips (evaluated after twice this)")
 
 		metricsLabel      = fs.String("metrics-cluster-label", "cluster", "label selecting this cluster's series at --metrics-url (its metrics binding); empty = none")
 		metricsLabelValue = fs.String("metrics-cluster-label-value", "", "value of --metrics-cluster-label (default: --cluster-name)")

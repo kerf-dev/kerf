@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,8 +79,8 @@ type Config struct {
 	ClusterDefaults *v1alpha1.RightsizingPolicySpec
 	// CheckInterval is how often a watched workload is re-evaluated besides pod events (default 15s).
 	CheckInterval time.Duration
-	// MinThrottlingWindow is how long after the change throttling is first evaluated (default 2m),
-	// so the ratio is not computed from one or two scrapes.
+	// MinThrottlingWindow is the startup period after the change that the throttling ratio skips
+	// (default 2m). Throttling is first evaluated after twice this, over at least this long.
 	MinThrottlingWindow time.Duration
 	// ReadOnly disables rollbacks (the agent never writes workloads).
 	ReadOnly bool
@@ -340,19 +341,70 @@ func (w *Watcher) evaluate(ctx context.Context, rsr *v1alpha1.RightsizingRecomme
 			message: fmt.Sprintf("%d container restart(s) within %s after the change (threshold %d)", sig.Restarts, now.Sub(appliedAt).Round(time.Second), eff.RollbackRestarts),
 			details: map[string]string{"restarts": strconv.Itoa(sig.Restarts), "watchDuration": watch}}
 	}
-	if slices.Contains(changed, "cpu") && w.Throttle != nil && now.Sub(appliedAt) >= w.Cfg.MinThrottlingWindow && eff.ThrottlingRatio > 0 {
+	// Throttling comes from the CPU limit (CFS quota), so only a limit the change set or lowered can
+	// cause it. The first MinThrottlingWindow after the change is skipped (container startup), and
+	// the ratio must be above the ratio of the same window length before the change.
+	grace := w.Cfg.MinThrottlingWindow
+	ctrs := cpuLimitTightened(rsr.Status.Previous, rsr.Spec.Containers)
+	if len(ctrs) > 0 && w.Throttle != nil && now.Sub(appliedAt) >= 2*grace && eff.ThrottlingRatio > 0 {
+		from := appliedAt.Add(grace)
+		key := rsr.Namespace + "/" + rsr.Name
 		ratio, ok, err := w.Throttle.Ratio(ctx, ThrottleQuery{Cluster: w.Cfg.ClusterName, Namespace: rsr.Namespace, Pods: pods,
-			Containers: changedContainers(rsr.Status.Previous, rsr.Spec.Containers, "cpu"), Since: appliedAt, State: st})
+			Containers: ctrs, Since: from, State: st})
 		if err != nil {
-			w.Log.DebugContext(ctx, "throttling ratio unavailable", "rsr", rsr.Namespace+"/"+rsr.Name, "err", err)
-		} else if ok && ratio >= eff.ThrottlingRatio {
-			r := strconv.FormatFloat(ratio, 'f', 3, 64)
-			return &breach{reason: v1alpha1.ReasonThrottling, resources: []string{"cpu"},
-				message: fmt.Sprintf("CPU throttling ratio %s since the change (threshold %.2f)", r, eff.ThrottlingRatio),
-				details: map[string]string{"throttlingRatio": r, "watchDuration": watch}}
+			w.Log.DebugContext(ctx, "throttling ratio unavailable", "rsr", key, "err", err)
+			return nil
 		}
+		if !ok || ratio < eff.ThrottlingRatio {
+			return nil
+		}
+		r := strconv.FormatFloat(ratio, 'f', 3, 64)
+		details := map[string]string{"throttlingRatio": r, "watchDuration": watch}
+		base, bok, err := w.Throttle.Ratio(ctx, ThrottleQuery{Cluster: w.Cfg.ClusterName, Namespace: rsr.Namespace,
+			PodPattern: podPattern(string(rsr.Spec.TargetRef.Kind), rsr.Spec.TargetRef.Name), Containers: ctrs,
+			Since: appliedAt.Add(-now.Sub(from)), Until: appliedAt, State: st})
+		if err != nil {
+			w.Log.DebugContext(ctx, "throttling baseline unavailable", "rsr", key, "err", err)
+		}
+		if bok {
+			if ratio <= base {
+				return nil // not worse than before the change
+			}
+			details["baselineRatio"] = strconv.FormatFloat(base, 'f', 3, 64)
+		}
+		return &breach{reason: v1alpha1.ReasonThrottling, resources: []string{"cpu"},
+			message: fmt.Sprintf("CPU throttling ratio %s since the change (threshold %.2f)", r, eff.ThrottlingRatio),
+			details: details}
 	}
 	return nil
+}
+
+// cpuLimitTightened returns the containers whose CPU limit the change set or lowered.
+func cpuLimitTightened(previous []v1alpha1.ContainerResources, targets []v1alpha1.ContainerRecommendation) []string {
+	var out []string
+	for _, t := range targets {
+		q, ok := t.Limits[corev1.ResourceCPU]
+		if !ok {
+			continue
+		}
+		if pq, had := findPrev(previous, t.Name).Limits[corev1.ResourceCPU]; !had || q.Cmp(pq) < 0 {
+			out = append(out, t.Name)
+		}
+	}
+	return out
+}
+
+// podPattern matches the pod names of a workload, also the pods a rollout replaced.
+// ponytail: name heuristic; a workload whose name is another's prefix plus "-x" can match its pods.
+func podPattern(kind, name string) string {
+	n := regexp.QuoteMeta(name)
+	switch kind {
+	case "Deployment":
+		return n + `-[a-z0-9]+-[a-z0-9]+`
+	case "StatefulSet":
+		return n + `-[0-9]+`
+	}
+	return n + `-[a-z0-9]+`
 }
 
 func (w *Watcher) setWatchCondition(ctx context.Context, rsr *v1alpha1.RightsizingRecommendation, status metav1.ConditionStatus, reason, msg string) error {
