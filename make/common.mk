@@ -71,7 +71,7 @@ lint-openapi: ## Lint the hub OpenAPI contract.
 	npx --yes @redocly/cli@$(REDOCLY_CLI_VERSION) lint api/openapi/hub.yaml
 
 .PHONY: ci
-ci: build vet lint test verify-generate lint-openapi ## Everything CI runs.
+ci: build lint test verify-generate lint-openapi ## Everything CI runs.
 
 ##@ Tools
 

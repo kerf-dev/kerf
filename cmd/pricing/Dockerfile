@@ -2,6 +2,9 @@
 # Build context: repository root (see dev/scripts/tilt-deploy.sh and make/pricing.mk).
 # Multi-arch: the Go stage runs on the build host and cross-compiles for the target
 # platform, so `docker buildx build --platform linux/amd64,linux/arm64` needs no emulation.
+# BIN=prebuilt (make release, make release-dry) copies the linux binaries that `make release-bins` built on
+# the host into bin/linux_<arch>/, and BuildKit skips the build stage. The default builds them here.
+ARG BIN=build
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
@@ -18,8 +21,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/pricing ./cmd/pricing
 
+FROM scratch AS prebuilt
+ARG TARGETARCH
+COPY bin/linux_${TARGETARCH}/pricing /out/
+
+FROM ${BIN} AS bin
+
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-COPY --from=build /out/pricing /pricing
+COPY --from=bin /out/pricing /pricing
 # Default price file for the static provider; the chart can mount another one over it.
 COPY dev/prices.yaml /etc/kerf/prices.yaml
 USER 65532:65532

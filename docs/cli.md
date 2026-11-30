@@ -16,9 +16,10 @@ server (HPAs and JVM settings). Applying changes, history, approvals and the UI 
 
 ## Install
 
-Every [release](https://github.com/kerf-dev/kerf/releases) has `kerf` binaries for Linux and macOS, amd64 and arm64
-(`kerf_<version>_<os>_<arch>`), with a `.sigstore.json` signature bundle for each and a `kerf_SHA256SUMS` file. They are
-built and signed by the release workflow, like the images. Download one, verify it and put it on your `PATH`:
+Every [release](https://github.com/kerf-dev/kerf/releases) has `kerf` binaries for Linux, amd64 and arm64
+(`kerf_<version>_linux_<arch>`), with a `.sigstore.json` signature bundle for each and a `kerf_SHA256SUMS` file. They are
+built and signed by the release workflow, like the images. On macOS, build it from a clone of this repository
+with `make build-cli` (it writes `bin/kerf`). On Linux, download one, verify it and put it on your `PATH`:
 
 ```bash
 version=0.3.0

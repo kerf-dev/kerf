@@ -38,7 +38,7 @@ make web-dev       # http://localhost:5173
 
 ```bash
 make test          # unit tests
-make ci            # build, vet, lint, tests, generated files, OpenAPI lint (what CI runs)
+make ci            # build, lint (includes go vet), tests, generated files, OpenAPI lint (what CI runs)
 ```
 
 **The whole system.** Needs Docker, `kubectl`, Helm 4 and k3d 5. This creates three local k3d clusters (a hub
@@ -56,7 +56,7 @@ in `*values-dev.yaml`, `values-ro-spoke-*.yaml` and `dev/` are for the local k3d
 ## Checks
 
 ```bash
-make ci            # Go build, vet, lint, tests, generated files, OpenAPI lint (what CI runs)
+make ci            # Go build, lint (includes go vet), tests, generated files, OpenAPI lint (what CI runs)
 make web-verify    # web UI: API types, lint, typecheck, unit and browser tests, build
 make charts-lint   # every Helm chart: lint, render, kubeconform
 make e2e           # the end-to-end suite against the local clusters (about 25 minutes)
@@ -71,9 +71,6 @@ is green within a minute. Pull requests build the images for `linux/amd64`; `mai
 `linux/amd64` and `linux/arm64`. A new push to a pull request cancels the run in progress. CI also fails
 if internal development notes are committed.
 Run `make generate` after changing `api/` and commit the result.
-CodeQL runs as its own workflow (`.github/workflows/codeql.yaml`) and scans only the languages a pull request changes
-(Go, JavaScript/TypeScript, Python, GitHub Actions; `.github/scripts/codeql-languages.sh` decides). Pushes to `main` and
-a weekly run scan all of them. It is not a required check.
 
 CI also fails if a tracked file contains an internal tracking label (`WO-` or `D-0` followed by digits) or is larger than 5 MB: describe the change in words, and keep build outputs out of the tree.
 

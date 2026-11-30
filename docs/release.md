@@ -227,6 +227,8 @@ make release REGISTRY=$REGISTRY VERSION=0.1.0   # images + charts
 The targets:
 
 - **`make release`** runs `release-images` and then `release-chart`.
+- **`make release-bins`** compiles the Go binaries of the images on this machine into `bin/linux_<arch>/`.
+  `release-images` and `release-dry` run it first, and the Go images copy these binaries.
 - **`make release-images`** builds and pushes the images and writes `bin/release/images.txt`.
   Each line is `<repository> <tag> <index digest>`.
 - **`make release-chart`** packages the charts into `bin/release/charts/`, runs `helm push` for each one,

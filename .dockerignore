@@ -1,0 +1,7 @@
+# Build context of the Go images (the repo root). The web image builds from web/ (web/.dockerignore).
+.git
+web/node_modules
+# bin/ holds tools, caches and release output; the images need only the binaries of `make release-bins`.
+bin/*
+!bin/linux_amd64
+!bin/linux_arm64

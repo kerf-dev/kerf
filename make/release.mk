@@ -45,15 +45,17 @@ RELEASE_CACHE ?=
 comma := ,
 RELEASE_CACHE_FLAGS = $(if $(RELEASE_CACHE),--cache-from type=gha$(comma)scope=$(RELEASE_CACHE)-$$img --cache-to type=gha$(comma)mode=max$(comma)scope=$(RELEASE_CACHE)-$$img)
 
+# The Go images copy the binaries of `release-bins` (BIN=prebuilt): Go compiles on the host with its own caches,
+# much faster than a cold compile per image and per platform inside BuildKit. The web image ignores BIN.
 RELEASE_BUILDX = docker buildx build --builder $(RELEASE_BUILDER) --platform $(PLATFORMS) \
-  --build-arg VERSION=$(VERSION) $(RELEASE_BUILD_ARGS) \
+  --build-arg VERSION=$(VERSION) --build-arg BIN=prebuilt $(RELEASE_BUILD_ARGS) \
   --label org.opencontainers.image.version=$(VERSION) \
   --label org.opencontainers.image.revision=$(RELEASE_REVISION) \
   --label org.opencontainers.image.source=$(RELEASE_SOURCE)
 
 ##@ Release
 
-.PHONY: release release-images release-chart release-dry release-check release-builder release-builder-rm
+.PHONY: release release-images release-chart release-dry release-check release-builder release-builder-rm release-bins
 
 release: release-images release-chart ## Build and push multi-arch images and OCI charts (REGISTRY=, VERSION=, PLATFORMS=).
 	@echo "released $(VERSION) to $(REGISTRY):"; cat $(RELEASE_DIR)/images.txt $(RELEASE_DIR)/charts.txt
@@ -77,7 +79,19 @@ release-builder: ## Create the buildx builder for releases if it is missing (REL
 release-builder-rm: ## Remove the release buildx builder (and its build cache).
 	docker buildx rm $(RELEASE_BUILDER)
 
-release-images: release-check release-builder ## Build and push the images with SBOM and provenance; writes bin/release/images.txt.
+# The linux binaries of the Go images, one directory per architecture of $(PLATFORMS): bin/linux_<arch>/.
+# One `go build` per architecture compiles every command, so the shared packages compile once.
+RELEASE_BIN_PKGS ?= ./cmd/hub ./cmd/pricing ./cmd/agent ./cmd/webhook ./tools/synth
+
+release-bins: ## Build the linux binaries the Go images copy into bin/linux_<arch>/ (PLATFORMS=, VERSION=).
+	@for p in $(subst $(comma), ,$(PLATFORMS)); do \
+	  arch=$${p#linux/}; dir=$(LOCALBIN)/linux_$$arch; rm -rf $$dir; mkdir -p $$dir; \
+	  echo "==> go build $$dir"; \
+	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build $(GOFLAGS) -trimpath \
+	    -ldflags "-s -w -X main.version=$(VERSION)" -o $$dir/ $(RELEASE_BIN_PKGS) || exit 1; \
+	done
+
+release-images: release-check release-builder release-bins ## Build and push the images with SBOM and provenance; writes bin/release/images.txt.
 	@mkdir -p $(RELEASE_DIR); : > $(RELEASE_DIR)/images.txt
 	@# Dockerfile and context: the web UI builds from web/, the Go images from the repo root.
 	@for img in $(RELEASE_IMAGES); do \
@@ -144,13 +158,17 @@ release-chart-package:
 release-chart: release-check release-chart-package ## Package the charts (RELEASE_CHARTS=...) and helm push them to oci://$(REGISTRY)/charts.
 	@: > $(RELEASE_DIR)/charts.txt
 	@for c in $(RELEASE_CHARTS); do \
-	  out=$$(helm push $(RELEASE_DIR)/charts/$$c-$(VERSION).tgz oci://$(REGISTRY)/charts $(RELEASE_HELM_FLAGS) 2>&1) || { echo "$$out"; exit 1; }; \
+	  : "Three attempts: GHCR sometimes answers a fresh push with 'failed to perform Tag ... not found'."; \
+	  for try in 1 2 3; do \
+	    out=$$(helm push $(RELEASE_DIR)/charts/$$c-$(VERSION).tgz oci://$(REGISTRY)/charts $(RELEASE_HELM_FLAGS) 2>&1) && break; \
+	    echo "$$out"; [ $$try = 3 ] && exit 1; echo "helm push $$c failed (attempt $$try), retrying"; sleep $$((try * 10)); \
+	  done; \
 	  echo "$$out"; digest=$$(echo "$$out" | awk '/^Digest:/ {print $$2}'); \
 	  echo "oci://$(REGISTRY)/charts/$$c $(VERSION) $$digest" >> $(RELEASE_DIR)/charts.txt; \
 	done
 	@echo "wrote $(RELEASE_DIR)/charts.txt"
 
-release-dry: release-builder release-chart-package ## Build every image for $(PLATFORMS) and package the charts without pushing.
+release-dry: release-builder release-bins release-chart-package ## Build every image for $(PLATFORMS) and package the charts without pushing.
 	@# Dockerfile and context: the web UI builds from web/, the Go images from the repo root.
 	@for img in $(RELEASE_IMAGES); do \
 	  case $$img in web) df=web/Dockerfile ctx=web ;; *) df=cmd/$$img/Dockerfile ctx=. ;; esac; \

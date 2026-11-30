@@ -228,7 +228,7 @@ helm install kerf $CHART \\
 
 **Command-line tool.** \`kerf report\` shows what a cluster over-requests from its existing Prometheus, without
 installing anything in the cluster ([docs/cli.md](https://github.com/$REPO/blob/v$VERSION/docs/cli.md)). Binaries for
-Linux and macOS (amd64, arm64), signed with cosign, are attached to this release:
+Linux (amd64, arm64), signed with cosign, are attached to this release:
 
 \`\`\`bash
 os=\$(uname -s | tr A-Z a-z); arch=\$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)
