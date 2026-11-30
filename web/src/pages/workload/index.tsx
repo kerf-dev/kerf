@@ -16,7 +16,13 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { useWorkload, useWorkloadRealized } from '@/api/queries'
-import type { ContainerRecommendation, Mode, ModeSource, WorkloadDetail } from '@/api/types'
+import type {
+  ContainerRecommendation,
+  ContainerResources,
+  Mode,
+  ModeSource,
+  WorkloadDetail,
+} from '@/api/types'
 import {
   DeltaPill,
   KindBadge,
@@ -43,6 +49,7 @@ import {
   relativeTime,
 } from '@/lib/format'
 import { realizedLabel } from '@/lib/realized'
+import { stepped } from '@/lib/live'
 import { cn } from '@/lib/utils'
 import { workloadId } from '@/lib/workload-id'
 import type { WorkloadKind } from '@/api/types'
@@ -342,15 +349,19 @@ function ResourceRow({
   resource,
   kind,
   c,
+  live,
 }: {
   label: string
   icon: typeof CpuIcon
   resource: 'cpu' | 'memory'
   kind: 'requests' | 'limits'
   c: ContainerRecommendation
+  // live: the values the agent reported for this container; undefined hides the column.
+  live?: ContainerResources | null
 }) {
   const cur = parseQuantity(c.current[kind]?.[resource])
   const rec = parseQuantity(c.recommended[kind]?.[resource])
+  const now = live ? parseQuantity(live[kind]?.[resource]) : undefined
   const removed = kind === 'limits' && c.removeLimits?.includes(resource)
   const fmt =
     resource === 'cpu'
@@ -365,6 +376,17 @@ function ResourceRow({
         </span>
       </td>
       <td className="px-3 py-2 text-right font-mono text-xs text-muted-foreground tabular">{fmt(cur)}</td>
+      {live !== undefined ? (
+        <td
+          className={cn(
+            'px-3 py-2 text-right font-mono text-xs tabular',
+            now !== cur && 'font-medium text-primary',
+          )}
+          data-testid={`live-${kind}-${resource}`}
+        >
+          {live ? fmt(now) : '—'}
+        </td>
+      ) : null}
       <td className="px-3 py-2 text-right font-mono text-xs font-medium tabular">
         {removed ? <span className="text-warning">remove</span> : fmt(rec)}
       </td>
@@ -377,6 +399,8 @@ function ResourceRow({
 
 function ContainersCard({ w }: { w: WorkloadDetail }) {
   const rec = w.recommendation!
+  const lives = w.status?.live
+  const liveOf = (name: string) => (lives ? (lives.find((l) => l.name === name) ?? null) : undefined)
   return (
     <Card>
       <CardHeader>
@@ -408,24 +432,67 @@ function ContainersCard({ w }: { w: WorkloadDetail }) {
               <thead>
                 <tr className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
                   <th className="pb-1 text-left font-medium" />
-                  <th className="px-3 pb-1 text-right font-medium">Current</th>
+                  <th className="px-3 pb-1 text-right font-medium">
+                    {lives ? (
+                      <Tooltip content="Values when the hub computed the recommendation">
+                        <span>Before</span>
+                      </Tooltip>
+                    ) : (
+                      'Current'
+                    )}
+                  </th>
+                  {lives ? (
+                    <th className="px-3 pb-1 text-right font-medium">
+                      <Tooltip content="Values that run now, as the agent reports them">
+                        <span>Live</span>
+                      </Tooltip>
+                    </th>
+                  ) : null}
                   <th className="px-3 pb-1 text-right font-medium">Recommended</th>
                   <th className="pb-1 pl-3 text-right font-medium">Δ</th>
                 </tr>
               </thead>
               <tbody>
-                <ResourceRow label="CPU request" icon={CpuIcon} resource="cpu" kind="requests" c={c} />
-                <ResourceRow label="CPU limit" icon={CpuIcon} resource="cpu" kind="limits" c={c} />
+                <ResourceRow
+                  label="CPU request"
+                  icon={CpuIcon}
+                  resource="cpu"
+                  kind="requests"
+                  c={c}
+                  live={liveOf(c.name)}
+                />
+                <ResourceRow
+                  label="CPU limit"
+                  icon={CpuIcon}
+                  resource="cpu"
+                  kind="limits"
+                  c={c}
+                  live={liveOf(c.name)}
+                />
                 <ResourceRow
                   label="Mem request"
                   icon={MemoryStickIcon}
                   resource="memory"
                   kind="requests"
                   c={c}
+                  live={liveOf(c.name)}
                 />
-                <ResourceRow label="Mem limit" icon={MemoryStickIcon} resource="memory" kind="limits" c={c} />
+                <ResourceRow
+                  label="Mem limit"
+                  icon={MemoryStickIcon}
+                  resource="memory"
+                  kind="limits"
+                  c={c}
+                  live={liveOf(c.name)}
+                />
               </tbody>
             </table>
+            {liveOf(c.name) && stepped(c, liveOf(c.name)!) ? (
+              <p className="mt-2 text-xs text-muted-foreground" data-testid="stepped">
+                Applied in steps: the max-change guardrail limits each decrease. Later runs move the live
+                values toward the recommendation.
+              </p>
+            ) : null}
           </div>
         ))}
       </CardContent>
