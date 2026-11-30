@@ -244,6 +244,12 @@ function UpdatesCard({ m }: { m: Maintenance }) {
               The hub needs HTTPS egress to {host.split('/')[0]} (set <code>HTTPS_PROXY</code> with{' '}
               <code>hub.extraEnv</code> behind a proxy), or turn the check off.
             </div>
+            {/HTTP 404/.test(u.error ?? '') ? (
+              <div className="mt-1">
+                A 404 from GitHub means the repository is private: give the hub a token with{' '}
+                <code>hub.updateCheck.existingSecret</code>.
+              </div>
+            ) : null}
           </Callout>
         ) : null}
         {u.state === 'disabled' ? (

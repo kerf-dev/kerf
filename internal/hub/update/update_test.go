@@ -184,3 +184,20 @@ func TestFetchUnreachable(t *testing.T) {
 		t.Fatal("want an error for a closed server")
 	}
 }
+
+func TestFetchToken(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	for _, c := range []*Client{{URL: srv.URL}, {URL: srv.URL, Token: "t0ken"}} {
+		if _, err := c.Fetch(context.Background(), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 || got[0] != "" || got[1] != "Bearer t0ken" {
+		t.Fatalf("Authorization headers %q", got)
+	}
+}

@@ -1,6 +1,7 @@
 // Package update finds the latest Kerf release for the hub's update check. It reads the
-// public GitHub releases API of kerf-dev/kerf with a plain unauthenticated GET; nothing about the
-// installation is sent besides a generic User-Agent kerf-hub/<version>.
+// GitHub releases API of kerf-dev/kerf with a plain GET, with a token only when one is configured
+// (a private repository or a mirror); nothing about the installation is sent besides a generic
+// User-Agent kerf-hub/<version>.
 package update
 
 import (
@@ -101,6 +102,8 @@ type Client struct {
 	URL string
 	// UserAgent is sent as is (kerf-hub/<version>).
 	UserAgent string
+	// Token, when set, is sent as a bearer token (a private repository or an authenticated mirror).
+	Token string
 	// HTTP is the client; nil = a client with a 20 s timeout and the proxy from the environment
 	// (HTTPS_PROXY, NO_PROXY).
 	HTTP *http.Client
@@ -135,6 +138,9 @@ func (c *Client) Fetch(ctx context.Context, etag string) (Fetched, error) {
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
