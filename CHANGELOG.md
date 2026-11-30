@@ -12,6 +12,24 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-11-30
+
+A patch release with no database migration or CRD change. It adds two optional hub chart values. Upgrade the hub
+with your current values. To check for updates from a private repository or an authenticated mirror, also set
+`hub.updateCheck.existingSecret`. The agents need no upgrade, but upgrade them to keep one version everywhere.
+
+### Added
+
+- Update check: the hub can send a GitHub token with the releases request, for a private repository or an
+  authenticated mirror. Create a Secret with the token and set `hub.updateCheck.existingSecret` (key
+  `hub.updateCheck.existingSecretKey`, default `token`). Without a token, GitHub answers `404` for a private
+  repository. Admin → Maintenance now names this fix when the check fails with a 404 (#109).
+
+### Changed
+
+- Release: the command-line tool is published for Linux only (amd64, arm64). On macOS, build it with
+  `make build-cli` (#104).
+
 ## [0.4.5] - 2026-11-30
 
 A patch release with no database migration, chart value or CRD change. Upgrade the hub with your current values,
