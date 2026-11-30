@@ -93,7 +93,8 @@ type UpdateCheckConfig struct {
 	// (at most 1h) is added.
 	Interval Duration `json:"interval"`
 	// URL is the releases API (default https://api.github.com/repos/kerf-dev/kerf/releases); a
-	// mirror or a test server.
+	// mirror or a test server. A token for it (a private repository) comes from the environment
+	// variable HUB_UPDATE_CHECK_TOKEN (chart value hub.updateCheck.existingSecret).
 	URL string `json:"url"`
 }
 

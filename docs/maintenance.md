@@ -23,8 +23,8 @@ Once a day the hub leader reads the public GitHub releases of `kerf-dev/kerf`
 (`https://api.github.com/repos/kerf-dev/kerf/releases`) and picks the latest stable version. Pre-releases count
 only when the hub itself runs a pre-release of the same minor version (for example `0.3.0-rc.1` sees `0.3.0-rc.2`).
 
-- **What is sent:** a plain unauthenticated `GET` with the header `User-Agent: kerf-hub/<version>`. No
-  identifiers, cluster names, counts or other data about your installation. Repeated checks send the last
+- **What is sent:** a plain `GET` with the header `User-Agent: kerf-hub/<version>`, and a bearer token only when
+  you set one (see below). No identifiers, cluster names, counts or other data about your installation. Repeated checks send the last
   `ETag`, so an unchanged list costs nothing against GitHub's limit of 60 requests per hour per address.
 - **Check now** (admins) runs it at once; within 30 seconds of the last check it returns that result.
 - **Result:** up to date, update available (with the release notes and the `helm upgrade` commands for the hub
@@ -47,6 +47,26 @@ hub:
     - {name: HTTPS_PROXY, value: http://proxy.example.internal:3128}
     - {name: NO_PROXY, value: .svc,.cluster.local,10.0.0.0/8}
 ```
+
+### A private repository or an authenticated mirror
+
+GitHub answers `404 Not Found` to an unauthenticated request for the releases of a private repository. Give the
+hub a token: a fine-grained personal access token with read-only **Contents** access to the repository is
+enough. Create the Secret yourself, then point the chart at it:
+
+```bash
+kubectl -n kerf create secret generic kerf-update-check --from-literal=token=<token>
+```
+
+```yaml
+hub:
+  updateCheck:
+    existingSecret: kerf-update-check   # sent as Authorization: Bearer <token>
+    existingSecretKey: token
+```
+
+The hub reads it from the environment variable `HUB_UPDATE_CHECK_TOKEN`. A token also raises GitHub's limit to
+5,000 requests per hour.
 
 With the hub NetworkPolicy on (`hub.networkPolicy.enabled`), egress to port 443 is allowed by default
 (`networkPolicy.egress.ports`).

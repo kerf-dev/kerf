@@ -350,6 +350,10 @@ updateCheck:
   interval: 24h
   # The releases API (a mirror or a test server).
   url: https://api.github.com/repos/kerf-dev/kerf/releases
+  # Secret with a GitHub token for the releases API, for a private repository or an authenticated mirror
+  # (a fine-grained token with read-only Contents access is enough). Empty: no token is sent.
+  existingSecret: ""
+  existingSecretKey: token
 
 # Agents in listen mode (agent chart hub.connect: listen), for workload clusters that cannot reach the hub: the hub
 # opens the connections the agent uses to call it (docs/install/eks.md#when-workload-clusters-cannot-reach-the-hub).

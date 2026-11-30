@@ -50,6 +50,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "hub.dbSecret" . }}
                   key: {{ .Values.database.existingSecretKey }}
+            {{- if .Values.updateCheck.existingSecret }}
+            - name: HUB_UPDATE_CHECK_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.updateCheck.existingSecret }}
+                  key: {{ .Values.updateCheck.existingSecretKey }}
+            {{- end }}
             {{- with .Values.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
           {{- with .Values.extraEnvFrom }}
           envFrom: {{- toYaml . | nindent 12 }}

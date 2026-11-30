@@ -188,9 +188,10 @@ hub:
   #   prometheusRule: {enabled: true, kind: PrometheusRule}       # or VMRule
   #   dashboards:     {enabled: true, namespace: monitoring}      # Grafana sidecar ConfigMaps
 
-  # Daily check for a newer stable Kerf release (Admin -> Maintenance): a plain GET of the public
+  # Daily check for a newer stable Kerf release (Admin -> Maintenance): a plain GET of the
   # GitHub releases API, nothing about this installation is sent. Air-gapped sites: enabled: false.
-  # updateCheck: {enabled: true, interval: 24h}
+  # A private repository: existingSecret names a Secret with a GitHub token (key token).
+  # updateCheck: {enabled: true, interval: 24h, existingSecret: ""}
 
   # Notifications to Slack, Microsoft Teams and signed webhooks (Admin -> Notifications; docs/notifications.md).
   # Rules and the weekly digest are set in the UI. Channels can come from a Secret you create:

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -64,8 +65,9 @@ type UpdateChecker struct {
 // NewUpdateChecker returns the checker of the hub configuration.
 func NewUpdateChecker(cfg Config, st *store.Store, version string, log *slog.Logger) *UpdateChecker {
 	return &UpdateChecker{
-		Store:    st,
-		Client:   &update.Client{URL: cfg.UpdateCheck.URL, UserAgent: "kerf-hub/" + version},
+		Store: st,
+		Client: &update.Client{URL: cfg.UpdateCheck.URL, UserAgent: "kerf-hub/" + version,
+			Token: os.Getenv("HUB_UPDATE_CHECK_TOKEN")},
 		Current:  version,
 		Enabled:  cfg.UpdateCheck.On(),
 		Interval: cfg.UpdateCheck.Interval.D(),
