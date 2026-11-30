@@ -89,6 +89,7 @@ jobs:
       contents: write   # the GitHub Release
       packages: write   # GHCR
       id-token: write   # cosign keyless signing
+      pull-requests: read   # git-cliff reads the merged pull requests for the release notes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
