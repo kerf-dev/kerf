@@ -19,10 +19,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request or branch supersedes the run in progress. Release tags never cancel.
+# A newer push to the same pull request supersedes the run in progress. Main and release tags never cancel:
+# a main run saves the Go caches the next pull requests and releases restore.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   HELM_VERSION: v4.3.1
@@ -125,7 +126,7 @@ jobs:
         if: env.RUN == 'true'
         run: make verify-generate
       - name: Save the Go caches
-        if: env.RUN == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: env.RUN == 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -330,7 +331,7 @@ jobs:
         if: env.RUN == 'true'
         run: make release-cli VERSION=0.0.0-ci
       - name: Save the Go release caches
-        if: env.RUN == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: env.RUN == 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
