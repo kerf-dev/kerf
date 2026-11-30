@@ -53,6 +53,9 @@ jobs:
   changelog:
     name: changelog has this version
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # the manual-run gate lists the workflow runs of the tagged commit
     steps:
       - name: The tag is a release tag
         run: |
