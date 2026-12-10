@@ -219,7 +219,7 @@ var (
 		[]string{"cluster", "namespace", "workload_kind", "workload", "container", "resource"}, nil)
 	wlLabels  = []string{"cluster", "namespace", "workload_kind", "workload"}
 	descConf  = prometheus.NewDesc("kerf_recommendation_confidence", "Recommendation confidence 0-1.", wlLabels, nil)
-	descCov   = prometheus.NewDesc("kerf_recommendation_data_coverage_ratio", "Fraction of the window with data.", wlLabels, nil)
+	descCov   = prometheus.NewDesc("kerf_recommendation_data_coverage_ratio", "Fraction of the window with data, counting only the steps in which the cluster had data.", wlLabels, nil)
 	descFlag  = prometheus.NewDesc("kerf_recommendation_risk_flag", "1 while the risk flag is set.", append(wlLabels[:4:4], "flag"), nil)
 	descGen   = prometheus.NewDesc("kerf_recommendation_generated_timestamp_seconds", "Unix time the recommendation was generated.", wlLabels, nil)
 	descReps  = prometheus.NewDesc("kerf_recommendation_average_replicas", "Replicas used for savings.", wlLabels, nil)

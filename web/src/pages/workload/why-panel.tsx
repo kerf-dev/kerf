@@ -458,7 +458,7 @@ const FACTORS = [
   {
     key: 'coverage',
     label: 'Coverage',
-    desc: 'Fraction of the window’s steps with usage data.',
+    desc: 'Fraction of the window’s steps with usage data. Only steps in which the cluster had data count.',
     cls: 'bg-chart-1',
   },
   {

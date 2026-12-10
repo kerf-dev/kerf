@@ -192,7 +192,7 @@ amounts (`RealizedAmount`).
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
-| `ratio` | number, required |  | Fraction of the window for which usage samples exist. |
+| `ratio` | number, required |  | Fraction of the window for which usage samples exist. Only the steps in which the cluster had any usage data count, so a cluster that is off at night (power saving) does not lower it. |
 | `window` | string, required | example `336h0m0s` | Recommendation window (Go duration). |
 | `covered` | string | example `200h0m0s` | Time span with data (Go duration). The agent compares it with `learningPeriod`. |
 | `firstSample` | string (date-time) |  |  |
@@ -470,7 +470,7 @@ Why the values were recommended. Only returned by `GET /v1/workloads/{id}`.
 | `window` | string, required |  | Go duration. |
 | `cpu` | [ResourceExplanation](schemas.md#resourceexplanation) |  |  |
 | `memory` | [ResourceExplanation](schemas.md#resourceexplanation) |  |  |
-| `confidenceFactors` | [ConfidenceFactors](schemas.md#confidencefactors) |  | How this container's confidence was computed: `confidence` = sum of score x weight. The workload's `confidence` is the minimum over its containers. `coverage`: fraction of the window's steps with usage data. `samples`: number of samples relative to the hub's full-confidence sample count. `variance`: stability of CPU usage, 1 / (1 + coefficient of variation); 1 means no variance. Absent on recommendations computed before the field existed. |
+| `confidenceFactors` | [ConfidenceFactors](schemas.md#confidencefactors) |  | How this container's confidence was computed: `confidence` = sum of score x weight. The workload's `confidence` is the minimum over its containers. `coverage`: fraction of the window's steps with usage data, counting only the steps in which the cluster had any usage data (a cluster that is off at night does not lower it). `samples`: number of samples relative to the hub's full-confidence sample count. `variance`: stability of CPU usage, 1 / (1 + coefficient of variation); 1 means no variance. Absent on recommendations computed before the field existed. |
 
 ## ConfidenceFactor { #confidencefactor }
 
@@ -483,7 +483,8 @@ Why the values were recommended. Only returned by `GET /v1/workloads/{id}`.
 
 How this container's confidence was computed: `confidence` = sum of score x weight.
 The workload's `confidence` is the minimum over its containers.
-`coverage`: fraction of the window's steps with usage data. `samples`: number of samples
+`coverage`: fraction of the window's steps with usage data, counting only the steps in which the
+cluster had any usage data (a cluster that is off at night does not lower it). `samples`: number of samples
 relative to the hub's full-confidence sample count. `variance`: stability of CPU usage,
 1 / (1 + coefficient of variation); 1 means no variance.
 Absent on recommendations computed before the field existed.

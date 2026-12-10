@@ -101,7 +101,7 @@ Workload labels below = `cluster, namespace, workload_kind, workload`.
 | `kerf_recommendation_memory_bytes` | gauge | container, `type`, `source` | memory in bytes |
 | `kerf_recommendation_monthly_savings_usd` | gauge | container, `resource` (`cpu`\|`memory`) | estimated monthly savings; negative for increases |
 | `kerf_recommendation_confidence` | gauge | – | 0–1 |
-| `kerf_recommendation_data_coverage_ratio` | gauge | – | 0–1, fraction of the window with data |
+| `kerf_recommendation_data_coverage_ratio` | gauge | – | 0–1, fraction of the window with data, counting only the steps in which the cluster had data |
 | `kerf_recommendation_risk_flag` | gauge | `flag` (hub API `RiskFlag` values) | 1 while the flag is set; no series otherwise |
 | `kerf_recommendation_generated_timestamp_seconds` | gauge | – | unix time the recommendation was generated |
 | `kerf_recommendation_average_replicas` | gauge | – | replicas used for savings |

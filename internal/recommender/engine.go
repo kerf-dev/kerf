@@ -88,6 +88,14 @@ func (e *Engine) RunCluster(ctx context.Context, cluster string, end time.Time, 
 		d.Pricing = e.AdjustPricing(cluster, d.Pricing)
 	}
 	res := &ClusterResult{Cluster: cluster, End: d.End, Pricing: d.Pricing}
+	upSteps := map[time.Duration]int{} // by profile window
+	upStepsFor := func(w time.Duration) int {
+		if n, ok := upSteps[w]; ok {
+			return n
+		}
+		upSteps[w] = d.UpSteps(d.End.Add(-w))
+		return upSteps[w]
+	}
 	for _, k := range d.SortedKeys() {
 		raw := d.Workloads[k]
 		var reported *hubapi.ValueSettings
@@ -117,7 +125,7 @@ func (e *Engine) RunCluster(ctx context.Context, cluster string, end time.Time, 
 		if raw.HasRequests {
 			res.WithRequests++
 		}
-		r, ok := Recommend(Request{Workload: data, Settings: s, Profile: p, Pricing: d.Pricing, End: d.End}, e.Strategy, e.Cfg)
+		r, ok := Recommend(Request{Workload: data, Settings: s, Profile: p, Pricing: d.Pricing, End: d.End, UpSteps: upStepsFor(p.Window)}, e.Strategy, e.Cfg)
 		if ok {
 			discount := 0.0
 			if d.Pricing.Adjustment != nil {
