@@ -12,12 +12,17 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-13
+
+A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.
+The agents need no upgrade.
+
 ### Fixed
 
 - Recommender: data coverage, and so confidence, now counts only the steps in which the cluster had any usage
   data. Before, a cluster that is off at night or at weekends (power saving) got low confidence on every
   workload, because the off hours counted as missing data. The `samples` factor is unchanged, so a short
-  window still gives less confidence.
+  window still gives less confidence (#111).
 
 ## [0.4.6] - 2026-11-30
 
