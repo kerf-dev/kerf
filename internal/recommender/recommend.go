@@ -19,6 +19,10 @@ type Request struct {
 	Pricing  Pricing
 	// End is the end of the window (the recommendation's generatedAt).
 	End time.Time
+	// UpSteps is the number of steps of the profile window in which the cluster had any usage data
+	// (ClusterData.UpSteps). Coverage counts only these steps, so a cluster that is off at night
+	// (power saving) does not lower its workloads' confidence. 0 means the full window.
+	UpSteps int
 }
 
 // Result is a recommendation plus data the hub stores next to it.
@@ -46,7 +50,7 @@ func Recommend(req Request, strategy Strategy, cfg Config) (Result, bool) {
 	}
 
 	confidence := 1.0
-	cov := coverage{window: p.Window, end: req.End, step: cfg.Step}
+	cov := coverage{window: p.Window, end: req.End, step: cfg.Step, upSteps: req.UpSteps}
 	for _, c := range w.Containers {
 		if c.CPU.Empty() && c.Memory.Empty() {
 			continue
@@ -258,7 +262,7 @@ func recommendContainer(c ContainerData, w WorkloadData, req Request, strategy S
 		MonthlySavingsUSD: &sv,
 		Explanation:       expl,
 	}
-	f := confidenceFactors(c, p, cfg)
+	f := confidenceFactors(c, p, cfg, req.UpSteps)
 	expl.ConfidenceFactors = &f
 	return cr, f.Confidence
 }
@@ -271,15 +275,15 @@ const (
 )
 
 // confidenceFactors: confidence = 0.6 x coverage + 0.2 x samples + 0.2 x variance, where coverage
-// is the fraction of the window's steps with data, samples saturates at FullConfidenceSamples, and
-// variance is the stability of CPU usage 1/(1+cv) (cv = stddev/mean).
-func confidenceFactors(c ContainerData, p Profile, cfg Config) hubapi.ConfidenceFactors {
+// is the fraction of the steps with data out of the window's steps in which the cluster was up
+// (upSteps; 0 = all), samples saturates at FullConfidenceSamples, and variance is the stability
+// of CPU usage 1/(1+cv) (cv = stddev/mean).
+func confidenceFactors(c ContainerData, p Profile, cfg Config, upSteps int) hubapi.ConfidenceFactors {
 	st := c.CPU
 	if st.Empty() {
 		st = c.Memory
 	}
-	steps := float64(p.Window / cfg.Step)
-	cov := math.Min(1, float64(st.Samples)/steps)
+	cov := math.Min(1, float64(st.Samples)/expectedSteps(p.Window, cfg.Step, upSteps))
 	samples := math.Min(1, float64(st.Samples)/float64(max(1, cfg.FullConfidenceSamples)))
 	stability := 1.0
 	if st.Mean > 0 {
@@ -306,8 +310,18 @@ type coverage struct {
 	window      time.Duration
 	end         time.Time
 	step        time.Duration
+	upSteps     int
 	samples     int
 	first, last time.Time
+}
+
+// expectedSteps is the number of steps a container with full coverage has data in: the steps the
+// cluster was up, or the whole window when that is unknown.
+func expectedSteps(window, step time.Duration, upSteps int) float64 {
+	if upSteps > 0 {
+		return float64(upSteps)
+	}
+	return float64(window / step)
 }
 
 func (c *coverage) add(cd ContainerData) {
@@ -326,7 +340,7 @@ func (c *coverage) add(cd ContainerData) {
 }
 
 func (c *coverage) result() hubapi.DataCoverage {
-	steps := float64(c.window / c.step)
+	steps := expectedSteps(c.window, c.step, c.upSteps)
 	d := hubapi.DataCoverage{
 		Ratio:   round(clamp01(float64(c.samples)/steps), 4),
 		Window:  c.window.String(),

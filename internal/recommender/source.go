@@ -94,6 +94,22 @@ type ClusterData struct {
 	GPUPrices map[string]float64
 }
 
+// UpSteps returns the number of steps after from in which any container of the cluster had a
+// usage sample: the steps in which the cluster was up and its metrics were scraped.
+func (d *ClusterData) UpSteps(from time.Time) int {
+	seen := map[int64]struct{}{}
+	for _, w := range d.Workloads {
+		for _, c := range w.Containers {
+			for _, s := range [][]Sample{c.CPU, c.Memory} {
+				for _, p := range after(s, from) {
+					seen[p.T.Unix()] = struct{}{}
+				}
+			}
+		}
+	}
+	return len(seen)
+}
+
 // SortedKeys returns the workload keys in a stable order.
 func (d *ClusterData) SortedKeys() []hubapi.WorkloadKey {
 	keys := make([]hubapi.WorkloadKey, 0, len(d.Workloads))

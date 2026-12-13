@@ -448,3 +448,36 @@ func TestStatsMatchPromQL(t *testing.T) {
 		t.Errorf("first/last = %v %v", s.First, s.Last)
 	}
 }
+
+// A container with data in every step the cluster was up gets full coverage, even when the cluster
+// was off for half the window (power saving). Without up-steps, coverage is against the full window.
+func TestCoverageCountsClusterUpSteps(t *testing.T) {
+	cfg := DefaultConfig()
+	p := cfg.Profiles[hubapi.ProfileDev]
+	half := int(p.Window/cfg.Step) / 2
+	c := ContainerData{Name: "app", CPU: Stats{Samples: half, Mean: 1}}
+	if f := confidenceFactors(c, p, cfg, 0); f.Coverage.Score != 0.5 {
+		t.Errorf("no up-steps: coverage = %v, want 0.5", f.Coverage.Score)
+	}
+	f := confidenceFactors(c, p, cfg, half)
+	if f.Coverage.Score != 1 || f.Samples.Score != 0.5 {
+		t.Errorf("up-steps = half: coverage = %v (want 1), samples = %v (want 0.5)", f.Coverage.Score, f.Samples.Score)
+	}
+
+	end := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	at := func(steps ...int) []Sample {
+		var s []Sample
+		for _, i := range steps {
+			s = append(s, Sample{T: end.Add(-time.Duration(i) * cfg.Step), V: 1})
+		}
+		slices.SortFunc(s, func(a, b Sample) int { return a.T.Compare(b.T) })
+		return s
+	}
+	d := &ClusterData{End: end, Workloads: map[hubapi.WorkloadKey]*RawWorkload{
+		{Name: "a"}: {Containers: map[string]*RawContainer{"a": {CPU: at(0, 1, 2), Memory: at(5)}}},
+		{Name: "b"}: {Containers: map[string]*RawContainer{"b": {CPU: at(2, 3, 50)}}},
+	}}
+	if got := d.UpSteps(end.Add(-10 * cfg.Step)); got != 5 { // steps 0, 1, 2, 3, 5
+		t.Errorf("UpSteps = %d, want 5", got)
+	}
+}
