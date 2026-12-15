@@ -12,14 +12,19 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-15
+
+A security patch release with no database migration, CRD change or new chart value. Upgrade the hub, pricing and
+the agents (and the webhook, where you run it) with your current values: every image is rebuilt with Go 1.27.5.
+
 ### Security
 
 - Build with Go 1.27.5, which fixes denial-of-service bugs in `net/http`, `net/http/httputil`, `mime/multipart`
   and `encoding/json` that the hub, agent, webhook and pricing servers use. Also update `golang.org/x/net` to
   0.64.0 (IDNA and HTTP/2 trailer CPU exhaustion), and `github.com/andybalholm/brotli` 1.3.0 and
-  `github.com/klauspost/compress` 1.20.4 (crafted Parquet decompression in the pricing service).
+  `github.com/klauspost/compress` 1.20.4 (crafted Parquet decompression in the pricing service) (#113).
 - Web UI development tooling: pin `cross-spawn` 7.1.2 and `minimatch` 11.0.13 (used by eslint only; not part of
-  the served UI).
+  the served UI) (#113).
 
 ## [0.4.7] - 2026-12-13
 
