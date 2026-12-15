@@ -5,7 +5,7 @@
 # BIN=prebuilt (make release, make release-dry) copies the linux binaries that `make release-bins` built on
 # the host into bin/linux_<arch>/, and BuildKit skips the build stage. The default builds them here.
 ARG BIN=build
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=auto
 COPY go.mod go.sum ./
