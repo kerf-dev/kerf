@@ -99,6 +99,11 @@ func (c *PromClient) Instant(ctx context.Context, query string, t time.Time) ([]
 
 // Range implements Querier. Long ranges are split so each request has at most
 // MaxPointsPerQuery steps; series are merged by label set.
+//
+// The samples are at start + k*step on every backend. VictoriaMetrics' response cache rounds
+// start and end of a request with 50 or more points to multiples of step, which shifts the grid
+// back by up to one step and drops the newest data; a request whose start is not on that grid
+// asks it not to (nocache=1). Other backends ignore the parameter.
 func (c *PromClient) Range(ctx context.Context, query string, start, end time.Time, step time.Duration) ([]Series, error) {
 	maxPts := c.MaxPointsPerQuery
 	if maxPts <= 0 {
@@ -114,6 +119,9 @@ func (c *PromClient) Range(ctx context.Context, query string, start, end time.Ti
 			e = end
 		}
 		form := url.Values{"query": {query}, "start": {formatTime(s)}, "end": {formatTime(e)}, "step": {strconv.FormatFloat(step.Seconds(), 'f', -1, 64)}}
+		if !onStepGrid(s, step) {
+			form.Set("nocache", "1")
+		}
 		resp, err := c.do(ctx, "/api/v1/query_range", form)
 		if err != nil {
 			// VictoriaMetrics refuses queries that need too much memory: retry with smaller chunks.
@@ -152,6 +160,13 @@ func (c *PromClient) Range(ctx context.Context, query string, start, end time.Ti
 		out = append(out, *merged[k])
 	}
 	return out, nil
+}
+
+// onStepGrid reports whether t is a multiple of step since the Unix epoch, in milliseconds (the
+// grid VictoriaMetrics rounds range queries to).
+func onStepGrid(t time.Time, step time.Duration) bool {
+	ms := step.Milliseconds()
+	return ms <= 0 || t.UnixMilli()%ms == 0
 }
 
 // minChunkSteps is the smallest range-query chunk after memory-limit retries.

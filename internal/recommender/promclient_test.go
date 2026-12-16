@@ -435,3 +435,69 @@ func TestPromClientRangeShrinksChunksOnMemoryLimit(t *testing.T) {
 		}
 	}
 }
+
+// vmAdjustStartEnd mirrors VictoriaMetrics' promql.AdjustStartEnd: with the response cache on
+// and 50 or more points, start is rounded down and end up to multiples of step, then end is
+// trimmed to keep the number of points.
+func vmAdjustStartEnd(start, end, step int64) (int64, int64) {
+	points := (end-start)/step + 1
+	if points < 50 {
+		return start, end
+	}
+	start -= start % step
+	if adj := end % step; adj > 0 {
+		end += step - adj
+	}
+	for (end-start)/step+1 > points {
+		end -= step
+	}
+	return start, end
+}
+
+func TestPromClientRangeKeepsGridOnVictoriaMetrics(t *testing.T) {
+	step := 5 * time.Minute
+	aligned := time.Date(2026, 12, 15, 10, 5, 0, 0, time.UTC)
+	cases := []struct {
+		name        string
+		end         time.Time
+		points      int
+		wantNoCache bool
+	}{
+		{name: "end aligned to step", end: aligned, points: 2016},
+		{name: "end aligned to 30s (endAlignment)", end: aligned.Add(150 * time.Second), points: 2016, wantNoCache: true},
+		{name: "unaligned below rounding threshold", end: aligned.Add(150 * time.Second), points: 10, wantNoCache: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			start := tc.end.Add(-step * time.Duration(tc.points-1))
+			ps, c := newPromServer(t, "/api/v1/query_range", func(_ int, f url.Values) (int, string) {
+				s, e := parseFormTime(t, f.Get("start")).UnixMilli(), parseFormTime(t, f.Get("end")).UnixMilli()
+				st := step.Milliseconds()
+				if f.Get("nocache") != "1" {
+					s, e = vmAdjustStartEnd(s, e, st)
+				}
+				var vals []string
+				for ts := s; ts <= e; ts += st {
+					vals = append(vals, fmt.Sprintf(`[%g,"1"]`, float64(ts)/1000))
+				}
+				return 200, fmt.Sprintf(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"a":"1"},"values":[%s]}]}}`, strings.Join(vals, ","))
+			})
+			res, err := c.Range(context.Background(), "up", start, tc.end, step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res) != 1 {
+				t.Fatalf("got %d series, want 1", len(res))
+			}
+			got := res[0].Samples
+			if len(got) != tc.points || !got[0].T.Equal(start) || !got[len(got)-1].T.Equal(tc.end) {
+				t.Fatalf("got %d samples %s..%s, want %d samples %s..%s", len(got), got[0].T, got[len(got)-1].T, tc.points, start, tc.end)
+			}
+			for _, f := range ps.forms {
+				if gotNC := f.Get("nocache") == "1"; gotNC != tc.wantNoCache {
+					t.Errorf("nocache sent = %v, want %v", gotNC, tc.wantNoCache)
+				}
+			}
+		})
+	}
+}
