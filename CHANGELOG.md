@@ -12,12 +12,17 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+A release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.
+The agents need no upgrade.
+
 ### Fixed
 
 - Recommender: on VictoriaMetrics, a run with `recommender.endAlignment` shorter than the step (the quickstart
   uses 30s) now gets the data up to its end time. Before, VictoriaMetrics rounded the range query to whole steps
   and dropped up to one step of the newest data. Range queries whose start is not a multiple of the step now
-  send `nocache=1`; aligned queries are unchanged and still use the VictoriaMetrics response cache.
+  send `nocache=1`; aligned queries are unchanged and still use the VictoriaMetrics response cache (#114).
 
 ## [0.4.8] - 2026-12-15
 
