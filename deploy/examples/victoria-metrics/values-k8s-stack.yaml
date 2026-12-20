@@ -1,0 +1,100 @@
+# VictoriaMetrics k8s-stack as the Kerf metrics backend of one workload cluster.
+# Chart vm/victoria-metrics-k8s-stack 0.97.0 (VictoriaMetrics v1.155.0).
+# docs/install/any-cluster.md#victoriametrics-k8s-stack-as-the-backend explains the settings.
+#
+#   helm repo add vm https://victoriametrics.github.io/helm-charts
+#   helm upgrade --install victoria-metrics vm/victoria-metrics-k8s-stack --version 0.97.0 \
+#     -n victoria-metrics --create-namespace -f values-k8s-stack.yaml
+#
+# The release name matters: the VMSingle object is called after it, and the read user below
+# points at that name. With another release name, change `targetRefs[].crd.name`.
+#
+# Before the install, create the read user's token Secret (any random string, keep it out of git):
+#   kubectl -n victoria-metrics create secret generic kerf-read-token --from-literal=token=<random string>
+# In Kerf, add the datasource with bearer auth and the same token (Admin → Metrics sources).
+
+vmsingle:
+  spec:
+    retentionPeriod: "30d"
+    # Memory sizing. VictoriaMetrics lets queries use about a quarter of `-memory.allowedPercent`
+    # (default 60) of the memory limit: query budget ≈ limit × 0.6 / 4. With 8Gi that is about 1.29 GB.
+    # Rule of thumb: one recommender range query needs about 35 KB per Job pod series in its window
+    # (7 days by default), and the recommender sends 2 queries at the same time. Keep
+    #   2 × 35 KB × (Job pods in 7 days) < limit × 0.6 / 4
+    # 8Gi covers about 18,000 Job pods in 7 days. A query over the budget fails with HTTP 422
+    # "not enough memory"; a vmsingle that runs out of memory is OOMKilled.
+    resources:
+      requests:
+        cpu: 200m
+        memory: 3Gi
+      limits:
+        memory: 8Gi
+    storage:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 50Gi
+    podMetadata:
+      annotations:
+        # vmsingle has one replica: do not let Karpenter consolidate its node during the day.
+        # Without Karpenter, use a PodDisruptionBudget or your autoscaler's equivalent.
+        karpenter.sh/do-not-disrupt: "true"
+
+vmauth:
+  enabled: true
+  spec:
+    # Two replicas and a PDB keep the backend reachable while a vmauth pod is replaced.
+    replicaCount: 2
+    podDisruptionBudget:
+      minAvailable: 1
+    # Only users with this label get access. No access without credentials.
+    selectAllByDefault: false
+    userSelector:
+      matchLabels:
+        vmauth: read
+    unauthorizedUserAccessSpec:
+      disabled: true
+
+# Kerf needs these collectors and node labels (docs/install/any-cluster.md#kube-state-metrics-requirements).
+kube-state-metrics:
+  collectors: [nodes, pods, replicasets, deployments, statefulsets, daemonsets, jobs, cronjobs, horizontalpodautoscalers]
+  metricLabelsAllowlist:
+    - nodes=[node.kubernetes.io/instance-type,karpenter.sh/capacity-type,eks.amazonaws.com/capacityType,topology.kubernetes.io/zone,topology.kubernetes.io/region]
+
+# Kerf reads metrics only. Turn these on if you use them for other things.
+alertmanager:
+  enabled: false
+vmalert:
+  enabled: false
+grafana:
+  enabled: false
+defaultDashboards:
+  enabled: false
+defaultRules:
+  create: false
+
+extraObjects:
+  # Read-only user for the Kerf hub. The token comes from the Secret above: no credential in this file.
+  - apiVersion: operator.victoriametrics.com/v1beta1
+    kind: VMUser
+    metadata:
+      name: kerf-read
+      labels:
+        vmauth: read
+    spec:
+      tokenRef:
+        name: kerf-read-token
+        key: token
+      targetRefs:
+        - crd:
+            kind: VMSingle
+            name: victoria-metrics    # the release name
+            namespace: victoria-metrics
+          paths:
+            - /api/v1/query.*
+            - /api/v1/series
+            - /api/v1/labels
+            - /api/v1/label/[^/]+/values
+            - /api/v1/status/buildinfo
+            - /api/v1/metadata
+            - /health
