@@ -18,6 +18,10 @@ section here. The GitHub Release lists the same section as its highlights, follo
   connection, is retried one time after 2 s. A short restart of the metrics backend no longer fails a recommender
   run or logs a pricing warning. A `4xx` answer (for example `422` "not enough memory") is not retried. The first
   failure is logged at DEBUG only (#125).
+- Hub and pricing: a cluster whose metrics cannot be reached, for example a cluster that is turned off at night,
+  no longer logs a warning on each try for hours. The realized savings job (`realized savings: cluster`) and the
+  pricing node discovery (`node discovery failed for a bound cluster`) now log the first failure of an outage at
+  WARN, the next ones at DEBUG, and one INFO line `cluster is back` when the cluster answers again (#127).
 
 ## [0.5.3] - 2026-12-20
 
