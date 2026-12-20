@@ -1,8 +1,10 @@
 package recommender
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kerf-dev/kerf/internal/httpretry"
 )
 
 // promServer is a fake Prometheus HTTP API that records the form of every request.
@@ -52,6 +56,7 @@ func newPromServer(t *testing.T, path string, handle func(n int, form url.Values
 	srv := httptest.NewServer(ps)
 	t.Cleanup(srv.Close)
 	c := NewPromClient(srv.URL+"/", 5*time.Second)
+	c.HTTP.Transport.(*httpretry.Transport).Delay = time.Millisecond
 	return ps, c
 }
 
@@ -101,9 +106,9 @@ func TestPromClientInstant(t *testing.T) {
 		},
 		{
 			name:    "non-JSON body",
-			status:  502,
-			body:    "<html>Bad Gateway</html>",
-			wantErr: "HTTP 502",
+			status:  500,
+			body:    "<html>Internal Server Error</html>",
+			wantErr: "HTTP 500",
 		},
 		{
 			name:    "wrong result type",
@@ -214,9 +219,9 @@ func TestPromClientRangeResponses(t *testing.T) {
 		},
 		{
 			name:    "non-JSON body",
-			status:  502,
+			status:  500,
 			body:    "upstream connect error",
-			wantErr: "HTTP 502: upstream connect error",
+			wantErr: "HTTP 500: upstream connect error",
 		},
 		{
 			name:    "wrong result type",
@@ -380,14 +385,14 @@ func TestPromClientRangeChunkError(t *testing.T) {
 	// The second chunk fails: the whole range fails.
 	ps, c := newPromServer(t, "/api/v1/query_range", func(n int, _ url.Values) (int, string) {
 		if n == 1 {
-			return 503, `{"status":"error","errorType":"unavailable","error":"overloaded"}`
+			return 500, `{"status":"error","errorType":"internal","error":"overloaded"}`
 		}
 		return 200, `{"status":"success","data":{"resultType":"matrix","result":[]}}`
 	})
 	c.MaxPointsPerQuery = 3
 	start := time.Unix(1700000000, 0)
 	_, err := c.Range(context.Background(), "q", start, start.Add(10*time.Minute), time.Minute)
-	if err == nil || !strings.Contains(err.Error(), "unavailable: overloaded") {
+	if err == nil || !strings.Contains(err.Error(), "internal: overloaded") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(ps.forms) != 2 {
@@ -499,5 +504,73 @@ func TestPromClientRangeKeepsGridOnVictoriaMetrics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPromClientRetry: a 502/503/504 answer is retried one time, a 4xx answer is not, and
+// only the first failure of a retried query is logged (at DEBUG).
+func TestPromClientRetry(t *testing.T) {
+	const ok = `{"status":"success","data":{"resultType":"vector","result":[]}}`
+	cases := []struct {
+		name      string
+		statuses  []int // answer n; the last one repeats
+		wantTries int
+		wantErr   string
+	}{
+		{"503 then 200", []int{503, 200}, 2, ""},
+		{"always 503", []int{503}, 2, "HTTP 503"},
+		{"422 not retried", []int{422}, 1, "not enough memory"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+			ps, c := newPromServer(t, "/api/v1/query", func(n int, _ url.Values) (int, string) {
+				st := tc.statuses[min(n, len(tc.statuses)-1)]
+				switch st {
+				case 200:
+					return st, ok
+				case 422:
+					return st, `{"status":"error","errorType":"422","error":"not enough memory"}`
+				}
+				return st, "upstream unavailable"
+			})
+			_, err := c.Instant(context.Background(), "up", time.Now())
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("Instant: %v", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("Instant error = %v, want %q", err, tc.wantErr)
+			}
+			if len(ps.forms) != tc.wantTries {
+				t.Errorf("tries = %d, want %d", len(ps.forms), tc.wantTries)
+			}
+			if ps.forms[len(ps.forms)-1].Get("query") != "up" {
+				t.Errorf("retry lost the form: %v", ps.forms)
+			}
+			if strings.Contains(logs.String(), "level=WARN") {
+				t.Errorf("unexpected WARN: %s", logs.String())
+			}
+			if retried := strings.Contains(logs.String(), "level=DEBUG"); retried != (tc.wantTries == 2) {
+				t.Errorf("DEBUG log = %v, want %v: %s", retried, tc.wantTries == 2, logs.String())
+			}
+		})
+	}
+}
+
+func TestPromClientRetryConnectionRefused(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	u := srv.URL
+	srv.Close()
+	c := NewPromClient(u, 5*time.Second)
+	c.HTTP.Transport.(*httpretry.Transport).Delay = 50 * time.Millisecond
+	start := time.Now()
+	if _, err := c.Instant(context.Background(), "up", time.Now()); err == nil {
+		t.Fatal("Instant: want error from closed server")
+	}
+	if d := time.Since(start); d < 50*time.Millisecond {
+		t.Errorf("returned after %v: refused connection was not retried", d)
 	}
 }

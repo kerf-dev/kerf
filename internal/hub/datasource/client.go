@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
+	"github.com/kerf-dev/kerf/internal/httpretry"
 	"github.com/kerf-dev/kerf/internal/hub/hubapi"
 )
 
@@ -133,7 +134,7 @@ func (c Config) HTTPClient(ctx context.Context, creds CredentialsFunc) (*http.Cl
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	return &http.Client{Transport: rt, Timeout: timeout}, nil
+	return &http.Client{Transport: &httpretry.Transport{Next: rt}, Timeout: timeout}, nil
 }
 
 func (c Config) tlsConfig() (*tls.Config, error) {
