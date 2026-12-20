@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,6 +24,21 @@ const DefaultConnections = 4
 // serveIdle closes a served connection after this long without a request (above the agent's DefaultMaxIdle for
 // pooled connections, below common load balancer idle timeouts).
 const serveIdle = 50 * time.Second
+
+// notLeader is the body of the 503 a standby agent replica answers: the hub dials again at once and does not
+// count it as a failure.
+const notLeader = "not the leader"
+
+// errNotLeader: the dial reached a standby agent replica.
+var errNotLeader = errors.New("agent replica is not the leader")
+
+// A dial that reaches a standby replica is repeated after notLeaderRetry, without backoff and without a log line
+// above DEBUG. After maxNotLeader such answers in a row (no leader reachable) it counts as a failure.
+// ponytail: fixed short retry; route the tunnel Service to the leader only if dials ever matter.
+const (
+	notLeaderRetry = 200 * time.Millisecond
+	maxNotLeader   = 20
+)
 
 // Dialer is the hub side for one cluster: it keeps Connections connections open to the agent's tunnel endpoint
 // and serves Handler (the hub API) on each of them.
@@ -88,12 +104,25 @@ func (s *connState) set(failing bool) (changed bool) {
 // keep holds one connection slot: dial, hand the connection to the server, wait until it is closed, repeat.
 func (d *Dialer) keep(ctx context.Context, u *url.URL, ln *chanListener, st *connState, log *slog.Logger) {
 	backoff := time.Second
+	standby := 0
 	for ctx.Err() == nil {
 		c, err := d.dial(ctx, u)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, errNotLeader) && standby < maxNotLeader {
+				// The Service sent the dial to the standby agent replica: normal with 2 replicas.
+				standby++
+				log.DebugContext(ctx, "agent tunnel: reached the standby replica, dialing again")
+				select {
+				case <-time.After(notLeaderRetry):
+				case <-ctx.Done():
+					return
+				}
+				continue
+			}
+			standby = 0
 			if st.set(true) {
 				log.WarnContext(ctx, "agent tunnel: connect failed, retrying", "err", err)
 			}
@@ -108,7 +137,7 @@ func (d *Dialer) keep(ctx context.Context, u *url.URL, ln *chanListener, st *con
 		if st.set(false) {
 			log.InfoContext(ctx, "agent tunnel connected")
 		}
-		backoff = time.Second
+		backoff, standby = time.Second, 0
 		nc := &notifyConn{Conn: c, done: make(chan struct{})}
 		if !ln.push(ctx, nc) {
 			_ = c.Close()
@@ -185,11 +214,16 @@ func (d *Dialer) dial(ctx context.Context, u *url.URL) (net.Conn, error) {
 		_ = c.Close()
 		return nil, err
 	}
-	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusSwitchingProtocols {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+		_ = resp.Body.Close()
 		_ = c.Close()
+		if resp.StatusCode == http.StatusServiceUnavailable && strings.TrimSpace(string(body)) == notLeader {
+			return nil, errNotLeader
+		}
 		return nil, fmt.Errorf("agent answered HTTP %d (want 101)", resp.StatusCode)
 	}
+	_ = resp.Body.Close()
 	if resp.Header.Get("Sec-WebSocket-Accept") != acceptKey(key) {
 		_ = c.Close()
 		return nil, errors.New("agent answered with a wrong Sec-WebSocket-Accept")
