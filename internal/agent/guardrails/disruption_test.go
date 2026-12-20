@@ -100,3 +100,16 @@ func TestRolloutUnhealthy(t *testing.T) {
 		t.Fatalf("nothing to change: %+v", d)
 	}
 }
+
+// TestControllerOwned: a workload that another controller owns gets no change.
+func TestControllerOwned(t *testing.T) {
+	in := base()
+	in.ControllerOwner = "VMAuth/victoria-metrics"
+	if d := Evaluate(in); d.Outcome != Blocked || d.Reason != v1alpha1.ReasonControllerOwned || !strings.Contains(d.Message, "VMAuth/victoria-metrics") {
+		t.Fatalf("decision %+v", d)
+	}
+	in.Effective.CPUMode, in.Effective.MemoryMode = v1alpha1.ModeAudit, v1alpha1.ModeAudit // audit stays skipped
+	if d := Evaluate(in); d.Outcome != Skipped {
+		t.Fatalf("audit: %+v", d)
+	}
+}

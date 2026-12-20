@@ -12,6 +12,13 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent: a workload that another controller owns (a controller `ownerReference`, for example a Deployment of the
+  VictoriaMetrics operator) is no longer patched. Its owner reverted every change, and the agent's drift repair
+  re-applied it, so the two patched the Deployment in a loop and replaced its pods every few seconds. The change
+  is now blocked with the new reason `ControllerOwned`, and drift repair skips such a workload.
+
 ## [0.5.0] - 2026-12-16
 
 A release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.

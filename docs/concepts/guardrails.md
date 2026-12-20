@@ -73,7 +73,7 @@ values. Three things tell you:
 - the `Blocked` condition of its `RightsizingRecommendation` is `True`, with the reason and a message. The phase is
   `Blocked` unless the values of an earlier change are still live;
 - the hub records a `blocked` event with the reason, such as `LearningPeriod`, `LowConfidence`, `Cooldown`,
-  `FreezeWindow`, `HPACoupled`, `JVMFixedHeap`, `SingleReplicaUnsafe` or `RolloutUnhealthy`. The full list is in
+  `FreezeWindow`, `HPACoupled`, `JVMFixedHeap`, `SingleReplicaUnsafe`, `RolloutUnhealthy` or `ControllerOwned`. The full list is in
   [events](../contracts/events.md#reason-meanings);
 - the workload page and the **Activity** page show it.
 

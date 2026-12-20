@@ -5,8 +5,8 @@
 // Order of checks (the first match decides the workload-level outcome):
 //
 //  1. no auto-patch resource                    -> skipped ModeOff / ModeAudit
-//  2. hub not reachable / automation paused / recommendation stale
-//     -> blocked HubUnreachable, blocked Paused, skipped RecommendationStale
+//  2. hub not reachable / automation paused / another controller owns the workload / recommendation stale
+//     -> blocked HubUnreachable, blocked Paused, blocked ControllerOwned, skipped RecommendationStale
 //  3. hpa-coupled without HPA coordination, learning period, confidence, freeze window, maintenance window -> blocked
 //  4. per container and resource: clamp decreases to maxChangePercent, floors, never decrease a
 //     throttled / oom-killed resource (Throttled / OOMKilled), JVM/Python memory needs
@@ -87,6 +87,8 @@ type Input struct {
 	PauseMessage string
 	// Unhealthy says why the workload's current rollout is not complete and healthy ("" = it is).
 	Unhealthy string
+	// ControllerOwner is the controller that owns the workload, as "Kind/name" ("" = none).
+	ControllerOwner string
 }
 
 // Refusal is a per-resource guardrail that removed part of a change.
@@ -154,6 +156,9 @@ func Evaluate(in Input) Decision {
 			msg = "automation is paused in the hub"
 		}
 		return block(v1alpha1.ReasonPaused, "%s", msg)
+	}
+	if in.ControllerOwner != "" {
+		return block(v1alpha1.ReasonControllerOwned, "owned by %s, which would revert the change: set the resources there", in.ControllerOwner)
 	}
 	if !policy.SettingsMatch(eff.Settings(), in.Rec.Settings) {
 		return Decision{Outcome: Skipped, Reason: v1alpha1.ReasonRecommendationStale, Proposed: proposed,
