@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,15 +24,13 @@ const DefaultConnections = 4
 // pooled connections, below common load balancer idle timeouts).
 const serveIdle = 50 * time.Second
 
-// notLeader is the body of the 503 a standby agent replica answers: the hub dials again at once and does not
-// count it as a failure.
-const notLeader = "not the leader"
+// errUnavailable: the agent endpoint answered 503. A standby agent replica answers 503 "not the leader", but a
+// proxy in front of the agent (Envoy, for a failed upgrade) drops the body, so any 503 may be the standby.
+var errUnavailable = errors.New("agent answered HTTP 503 (want 101)")
 
-// errNotLeader: the dial reached a standby agent replica.
-var errNotLeader = errors.New("agent replica is not the leader")
-
-// A dial that reaches a standby replica is repeated after notLeaderRetry, without backoff and without a log line
-// above DEBUG. After maxNotLeader such answers in a row (no leader reachable) it counts as a failure.
+// A dial answered with 503 is repeated after notLeaderRetry, without backoff and without a log line above DEBUG.
+// After maxNotLeader such answers in a row (no leader reachable, no tunnel token on the agent, no healthy
+// upstream in the proxy) it counts as a failure.
 // ponytail: fixed short retry; route the tunnel Service to the leader only if dials ever matter.
 const (
 	notLeaderRetry = 200 * time.Millisecond
@@ -111,10 +108,10 @@ func (d *Dialer) keep(ctx context.Context, u *url.URL, ln *chanListener, st *con
 			if ctx.Err() != nil {
 				return
 			}
-			if errors.Is(err, errNotLeader) && standby < maxNotLeader {
+			if errors.Is(err, errUnavailable) && standby < maxNotLeader {
 				// The Service sent the dial to the standby agent replica: normal with 2 replicas.
 				standby++
-				log.DebugContext(ctx, "agent tunnel: reached the standby replica, dialing again")
+				log.DebugContext(ctx, "agent tunnel: 503, probably the standby replica, dialing again")
 				select {
 				case <-time.After(notLeaderRetry):
 				case <-ctx.Done():
@@ -214,16 +211,15 @@ func (d *Dialer) dial(ctx context.Context, u *url.URL) (net.Conn, error) {
 		_ = c.Close()
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
-		_ = resp.Body.Close()
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusServiceUnavailable {
 		_ = c.Close()
-		if resp.StatusCode == http.StatusServiceUnavailable && strings.TrimSpace(string(body)) == notLeader {
-			return nil, errNotLeader
-		}
+		return nil, errUnavailable
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		_ = c.Close()
 		return nil, fmt.Errorf("agent answered HTTP %d (want 101)", resp.StatusCode)
 	}
-	_ = resp.Body.Close()
 	if resp.Header.Get("Sec-WebSocket-Accept") != acceptKey(key) {
 		_ = c.Close()
 		return nil, errors.New("agent answered with a wrong Sec-WebSocket-Accept")
