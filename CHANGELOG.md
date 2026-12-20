@@ -12,6 +12,11 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-21
+
+A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current
+values; do not run the 0.5.4 hub on clusters with many CronJob pods. The agents need no upgrade.
+
 ### Fixed
 
 - Recommender: the hub ran out of memory during a run on clusters with many short-lived CronJob pods (0.5.4). The
