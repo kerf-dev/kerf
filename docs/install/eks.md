@@ -730,7 +730,8 @@ listen           hub   ──── HTTPS 443 ────► agent tunnel endpo
 **Check:** the hub logs `"msg":"agent tunnel connected","cluster":"<cluster>"` and the agent logs
 `"msg":"listening for hub connections"`; within a minute the cluster shows a heartbeat and reaches
 `AgentConnected`. `agent tunnel: connect failed` with `HTTP 401` means the two tokens differ; `HTTP 503` that the
-agent has no token (or the hub reached a replica that is not the leader, which retries on its own); a timeout
+agent has no token, or that no agent replica is the leader (the hub does not log the normal case, a dial that
+reaches the standby replica); a timeout
 means the hub cannot reach the endpoint.
 
 The agent runs its self-checks when it starts, which in listen mode is usually before the hub connects. It runs them

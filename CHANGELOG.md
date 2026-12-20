@@ -12,6 +12,14 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Hub: in listen mode, a dial that reaches the standby agent replica (`503 not the leader`) is no longer a failure.
+  The hub dials again after 200 ms, without backoff and without a log line. Before, with two agent replicas behind
+  one Service, the hub logged about 300 `agent tunnel: connect failed` warnings per cluster and hour, and its
+  backoff could leave a connection slot empty for up to 30 seconds. Only 20 such answers in a row (no leader
+  reachable) count as a failure.
+
 ## [0.5.1] - 2026-12-20
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the agents with your current

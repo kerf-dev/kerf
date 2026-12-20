@@ -125,7 +125,7 @@ func (l *Listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l.Ready != nil && !l.Ready() {
-		http.Error(w, "not the leader", http.StatusServiceUnavailable)
+		http.Error(w, notLeader, http.StatusServiceUnavailable)
 		return
 	}
 	hj, ok := w.(http.Hijacker)
