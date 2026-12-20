@@ -18,10 +18,10 @@ vmsingle:
     retentionPeriod: "30d"
     # Memory sizing. VictoriaMetrics lets queries use about a quarter of `-memory.allowedPercent`
     # (default 60) of the memory limit: query budget ≈ limit × 0.6 / 4. With 8Gi that is about 1.29 GB.
-    # Rule of thumb: one recommender range query needs about 35 KB per Job pod series in its window
-    # (7 days by default), and the recommender sends 2 queries at the same time. Keep
-    #   2 × 35 KB × (Job pods in 7 days) < limit × 0.6 / 4
-    # 8Gi covers about 18,000 Job pods in 7 days. A query over the budget fails with HTTP 422
+    # Rule of thumb: one recommender range query needs about 33 KB for each container series in its
+    # window (7 days at a 300 s step), and the recommender sends 2 queries at the same time. Keep
+    #   2 × 33 KB × (container series in 7 days) < limit × 0.6 / 4
+    # 8Gi covers about 19,000 series per query. A query over the budget fails with HTTP 422
     # "not enough memory"; a vmsingle that runs out of memory is OOMKilled.
     resources:
       requests:

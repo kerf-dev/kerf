@@ -75,12 +75,14 @@ const mibBytes = 1 << 20
 
 // loadGPU adds the GPU data to d. GPU data is optional: a query that fails is logged and the
 // workloads keep no (or partial) GPU data, it never fails the load.
-func (s *Source) loadGPU(ctx context.Context, d *ClusterData, data Querier, q Queries, start, end time.Time) {
+// CronJob pods are joined in Go with cron, as in Load.
+func (s *Source) loadGPU(ctx context.Context, d *ClusterData, data Querier, q Queries, cron cronPods, start, end time.Time) {
 	log := slog.With("cluster", d.Cluster)
 	var (
 		mu                     sync.Mutex
 		pods, memTotal, prices []VectorSample
 		util, memUsed          []Series
+		cronUtil, cronMemUsed  []Series
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(2)
@@ -112,10 +114,20 @@ func (s *Source) loadGPU(ctx context.Context, d *ClusterData, data Querier, q Qu
 	}
 	inst("gpuPods", data, q.GPUPods(), &pods)
 	inst("gpuPrice", s.Q, q.GPUPrice(time.Hour), &prices) // pricing series are in the hub's own store
-	rng("gpuUtilization", q.GPUUtilization(), &util)
-	rng("gpuMemoryUsed", q.GPUMemoryUsed(), &memUsed)
+	rq := q
+	rq.NoCronJobs = true
+	rng("gpuUtilization", rq.GPUUtilization(), &util)
+	rng("gpuMemoryUsed", rq.GPUMemoryUsed(), &memUsed)
+	if len(cron) > 0 {
+		// Per pod without a pod regex: DCGM series exist for GPU pods only, and the pod label can come
+		// from exported_pod.
+		rng("gpuUtilization(cronjobs)", q.GPUUtilizationPerPod(), &cronUtil)
+		rng("gpuMemoryUsed(cronjobs)", q.GPUMemoryUsedPerPod(), &cronMemUsed)
+	}
 	inst("gpuMemoryTotal", data, q.GPUMemoryTotal(s.Cfg.InventoryLookback), &memTotal)
 	_ = g.Wait()
+	util = append(util, cron.aggregate(cronUtil, "avg")...)
+	memUsed = append(memUsed, cron.aggregate(cronMemUsed, "max")...)
 
 	key := func(l Labels) hubapi.WorkloadKey {
 		return hubapi.WorkloadKey{Cluster: d.Cluster, Namespace: l["namespace"], Kind: l["workload_kind"], Name: l["workload"]}

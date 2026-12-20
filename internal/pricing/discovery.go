@@ -50,6 +50,9 @@ type Discovery struct {
 	// Targets lists clusters with a metrics binding; nil = only VMURL.
 	Targets TargetLister
 	Log     *slog.Logger
+
+	// outages keeps a bound cluster that is turned off from logging a WARN on each run.
+	outages datasource.Outages
 }
 
 // Target is a cluster whose node metrics are read from its bound datasource.
@@ -166,9 +169,10 @@ func (d *Discovery) Nodes(ctx context.Context) ([]Node, error) {
 				return d.discover(ctx, t.BaseURL, t.HTTP, t.Matcher.Selectors(), t.Matcher.Relabel, found)
 			}
 			if err := read(); err != nil {
-				d.log().WarnContext(ctx, "node discovery failed for a bound cluster", "cluster", t.Cluster, "err", err)
+				d.outages.Failed(ctx, d.log(), "node discovery failed for a bound cluster", t.Cluster, err)
 				continue
 			}
+			d.outages.OK(ctx, d.log(), "node discovery", t.Cluster)
 			for id, n := range found {
 				if id.cluster == t.Cluster {
 					nodes[id] = n

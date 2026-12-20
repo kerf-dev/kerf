@@ -3,8 +3,10 @@ package recommender
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -94,7 +96,7 @@ var (
 type sourceQueries struct {
 	cpu, mem, pods, cpu24h, mem24h, throttle string
 	oom, restarts, init, hpa, hpaMetrics     string
-	images                                   string
+	images, cronPods                         string
 	hpaMin, hpaMax, hpaPeak                  string
 	priceCPU, priceMem, priceNodes           string
 	priceSources, curStart, curEnd           string
@@ -104,13 +106,15 @@ type sourceQueries struct {
 
 func buildSourceQueries(cfg Config) sourceQueries {
 	q := Queries{Cluster: "c1", RateWindow: cfg.RateWindow}
+	rq := Queries{Cluster: "c1", RateWindow: cfg.RateWindow, NoCronJobs: true} // range queries
 	sq := sourceQueries{
-		cpu:        q.CPUUsage("max", nil),
-		mem:        q.MemoryUsage("max", nil, cfg.Step),
-		pods:       q.RunningPods(cfg.Step),
-		cpu24h:     q.CPUUsage("sum", nil),
-		mem24h:     q.MemoryUsage("sum", nil, cfg.Step),
-		throttle:   q.ThrottleRatio(),
+		cpu:        rq.CPUUsage("max", nil),
+		mem:        rq.MemoryUsage("max", nil, cfg.Step),
+		pods:       rq.RunningPods(cfg.Step),
+		cpu24h:     rq.CPUUsage("sum", nil),
+		mem24h:     rq.MemoryUsage("sum", nil, cfg.Step),
+		throttle:   rq.ThrottleRatio(),
+		cronPods:   q.CronJobPods(14*24*time.Hour + time.Hour),
 		oom:        q.OOMKills(cfg.RiskWindow),
 		restarts:   q.Restarts(cfg.RiskWindow),
 		init:       q.InitContainers(cfg.InventoryLookback),
@@ -193,6 +197,7 @@ func sourceFixture(cfg Config) (*fakeQuerier, sourceQueries) {
 	f.rng[sq.mem24h] = []Series{{Labels: app, Samples: flat(1, 600*mi, 0, 8)}}
 	f.rng[sq.throttle] = []Series{{Labels: app, Samples: []Sample{{T: testEnd.Add(-time.Hour), V: 0.1}, {T: testEnd, V: 0.3}}}}
 
+	f.instant[sq.cronPods] = nil // no CronJob pod ran: no per-pod CronJob queries
 	f.instant[sq.oom] = []VectorSample{vs(app, 1), vs(pg, 0)}
 	f.instant[sq.restarts] = []VectorSample{vs(app, 4), vs(pg, 0)}
 	f.instant[sq.res["requests"][false][false]] = []VectorSample{
@@ -250,12 +255,13 @@ func sourceFixture(cfg Config) (*fakeQuerier, sourceQueries) {
 	f.instant[sq.curEnd] = []VectorSample{vs(Labels{}, float64(curPeriodEnd.Unix()))}
 	// GPU: ns1/StatefulSet/db holds two GPUs on node gpu-1 (one pod); web has none.
 	gq := Queries{Cluster: "c1", RateWindow: cfg.RateWindow}
+	grq := Queries{Cluster: "c1", RateWindow: cfg.RateWindow, NoCronJobs: true}
 	gpuL := func(extra ...string) Labels { return wl("ns1", hubapi.KindStatefulSet, "db", "", extra...) }
 	f.instant[gq.GPUPods()] = []VectorSample{vs(gpuL("pod", "db-0", "node", "gpu-1"), 2), vs(wl("ns1", hubapi.KindDeployment, "web", "", "pod", "web-1", "node", "n1"), 0)}
 	f.instant[gq.GPUMemoryTotal(cfg.InventoryLookback)] = []VectorSample{vs(gpuL("modelName", "NVIDIA A10G"), 23028)}
 	f.instant[gq.GPUPrice(time.Hour)] = []VectorSample{vs(Labels{"cluster": "c1", "node": "gpu-1"}, 1.5), vs(Labels{"cluster": "c1", "node": "n1"}, 0)}
-	f.rng[gq.GPUUtilization()] = []Series{{Labels: gpuL(), Samples: flat(14, 12, 0, 70)}}
-	f.rng[gq.GPUMemoryUsed()] = []Series{{Labels: gpuL(), Samples: flat(14, 4096, 0, 71)}}
+	f.rng[grq.GPUUtilization()] = []Series{{Labels: gpuL(), Samples: flat(14, 12, 0, 70)}}
+	f.rng[grq.GPUMemoryUsed()] = []Series{{Labels: gpuL(), Samples: flat(14, 4096, 0, 71)}}
 	return f, sq
 }
 
@@ -551,6 +557,10 @@ func TestSourceLoadQueries(t *testing.T) {
 	q := Queries{Cluster: "c1", RateWindow: cfg.RateWindow}
 	f.instant[q.HPAPeakReplicas(window)] = f.instant[sq.hpaPeak]
 	delete(f.instant, sq.hpaPeak)
+	f.instant[q.CronJobPods(window+time.Hour)] = nil
+	delete(f.instant, sq.cronPods)
+	rq := q
+	rq.NoCronJobs = true
 	src := &Source{Q: f, Cfg: cfg} // default concurrency
 	if _, err := src.Load(context.Background(), "c1", testEnd.Add(time.Minute), window); err != nil {
 		t.Fatal(err)
@@ -561,8 +571,8 @@ func TestSourceLoadQueries(t *testing.T) {
 	wantRange := map[string]time.Time{
 		sq.cpu: testEnd.Add(-window), sq.mem: testEnd.Add(-window), sq.pods: testEnd.Add(-window),
 		sq.cpu24h: testEnd.Add(-24 * time.Hour), sq.mem24h: testEnd.Add(-24 * time.Hour),
-		sq.throttle:        testEnd.Add(-cfg.RiskWindow),
-		q.GPUUtilization(): testEnd.Add(-window), q.GPUMemoryUsed(): testEnd.Add(-window),
+		sq.throttle:         testEnd.Add(-cfg.RiskWindow),
+		rq.GPUUtilization(): testEnd.Add(-window), rq.GPUMemoryUsed(): testEnd.Add(-window),
 	}
 	for q, from := range wantRange {
 		if got, ok := f.called[q]; !ok || !got.Equal(from) {
@@ -576,8 +586,8 @@ func TestSourceLoadQueries(t *testing.T) {
 	for q := range f.instant {
 		instants = append(instants, q)
 	}
-	if len(instants) != 26 {
-		t.Errorf("fixture has %d instant queries, want 26", len(instants))
+	if len(instants) != 27 {
+		t.Errorf("fixture has %d instant queries, want 27", len(instants))
 	}
 	for _, q := range instants {
 		if got, ok := f.called[q]; !ok || !got.Equal(testEnd) {
@@ -936,7 +946,7 @@ func TestSourceLoadGPU(t *testing.T) {
 func TestSourceLoadGPUQueryFails(t *testing.T) {
 	cfg := DefaultConfig()
 	f, _ := sourceFixture(cfg)
-	gq := Queries{Cluster: "c1", RateWindow: cfg.RateWindow}
+	gq := Queries{Cluster: "c1", RateWindow: cfg.RateWindow, NoCronJobs: true}
 	f.fail[gq.GPUUtilization()] = errors.New("boom")
 	src := &Source{Q: f, Cfg: cfg}
 	d, err := src.Load(context.Background(), "c1", testEnd, 14*24*time.Hour)
@@ -946,5 +956,159 @@ func TestSourceLoadGPUQueryFails(t *testing.T) {
 	g := d.Workloads[keyDB].GPU
 	if g == nil || len(g.Util) != 0 || len(g.MemUsedMiB) == 0 {
 		t.Errorf("db GPU = %v", g)
+	}
+}
+
+// Short-lived CronJob pods still map to their CronJob: the pod map is one instant query over the
+// window, the per-pod usage of the CronJob pods is read with a pod regex and aggregated in Go
+// with the aggregation of the PromQL join it replaces. A pod that only shares the prefix
+// (Deployment report-api) is dropped; a Job created by hand from the CronJob matches by name.
+func TestSourceLoadShortLivedCronJobPod(t *testing.T) {
+	cfg := DefaultConfig()
+	window := 14 * 24 * time.Hour
+	f, sq := sourceFixture(cfg)
+	q := Queries{Cluster: "c1", RateWindow: cfg.RateWindow}
+	pod := func(name string, extra ...string) Labels {
+		l := Labels{"cluster": "c1", "namespace": "ns2", "pod": name}
+		for i := 0; i+1 < len(extra); i += 2 {
+			l[extra[i]] = extra[i+1]
+		}
+		return l
+	}
+	cron := func(name string) VectorSample {
+		l := pod(name, "workload_kind", hubapi.KindCronJob, "workload", "report")
+		return vs(l, 1)
+	}
+	// Two scheduled runs that lived for one or two steps, and one run created by hand.
+	f.instant[sq.cronPods] = []VectorSample{cron("report-29000000-abcde"), cron("report-29000060-fghij"), cron("manual-run-klmno")}
+	t1, t2 := testEnd.Add(-2*cfg.Step), testEnd.Add(-cfg.Step)
+	at := func(pts ...float64) []Sample {
+		var s []Sample
+		for i, v := range pts {
+			if !math.IsNaN(v) {
+				s = append(s, Sample{T: []time.Time{t1, t2}[i], V: v})
+			}
+		}
+		return s
+	}
+	nan := math.NaN()
+	const re = "manual-run-klmno|report-.+"
+	rows := func(c string, a, b, manual, other []Sample) []Series {
+		return []Series{
+			{Labels: pod("report-29000000-abcde", "container", c), Samples: a},
+			{Labels: pod("report-29000060-fghij", "container", c), Samples: b},
+			{Labels: pod("manual-run-klmno", "container", c), Samples: manual},
+			{Labels: pod("report-api-5d8c7-pqrst", "container", c), Samples: other}, // Deployment report-api
+		}
+	}
+	filter := &Filter{Pods: re}
+	f.rng[q.CPUPerPod(filter)] = rows("job", at(0.5, nan), at(nan, 0.25), at(0.1, 0.75), at(9, 9))
+	f.rng[q.MemoryPerPod(filter, cfg.Step)] = rows("job", at(100*mi, nan), at(nan, 300*mi), at(nan, nan), at(999*mi, 999*mi))
+	f.rng[q.ThrottlePerPod(filter)] = rows("job", at(0.2, nan), at(nan, 0.4), at(nan, nan), at(1, 1))
+	podRows := rows("", at(1, nan), at(nan, 1), at(1, 1), at(1, 1))
+	for i := range podRows {
+		delete(podRows[i].Labels, "container")
+	}
+	f.rng[q.RunningPerPod(filter, cfg.Step)] = podRows
+	// GPU per-pod series without a regex: the StatefulSet pod is not a CronJob pod and is dropped.
+	f.rng[q.GPUUtilizationPerPod()] = []Series{{Labels: Labels{"cluster": "c1", "namespace": "ns1", "pod": "db-0"}, Samples: at(99, 99)}}
+	f.rng[q.GPUMemoryUsedPerPod()] = nil
+	src := &Source{Q: f, Cfg: cfg}
+	d, err := src.Load(context.Background(), "c1", testEnd, window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.unknown) > 0 {
+		t.Fatalf("unrecognised queries:\n%s", strings.Join(f.unknown, "\n---\n"))
+	}
+	if !strings.Contains(q.CPUPerPod(filter), `pod=~"manual-run-klmno|report-.+"`) {
+		t.Errorf("CronJob pod regex missing:\n%s", q.CPUPerPod(filter))
+	}
+	w := d.Workloads[keyReport]
+	if w == nil || w.Containers["job"] == nil {
+		t.Fatalf("report = %+v", w)
+	}
+	c := w.Containers["job"]
+	for name, tc := range map[string]struct{ got, want []Sample }{
+		"cpu (max)":      {c.CPU, at(0.5, 0.75)},
+		"memory (max)":   {c.Memory, at(100*mi, 300*mi)},
+		"throttle (max)": {c.Throttle, at(0.2, 0.4)},
+		"pods (count)":   {w.Pods, at(2, 2)},
+	} {
+		if !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%s = %v, want %v", name, tc.got, tc.want)
+		}
+	}
+	// 24 h means of the per-step sums over the pods: cpu (0.6 + 1.0) / 2, memory (100 + 300) / 2 MiB.
+	if math.Abs(c.Used24hCPU-0.8) > 1e-9 || c.Used24hMemory != 200*mi {
+		t.Errorf("used 24h = %v cpu, %v memory", c.Used24hCPU, c.Used24hMemory)
+	}
+	if !w.HasRequests || c.Current.CPURequest != 0.25 {
+		t.Errorf("report inventory = %v %+v", w.HasRequests, c.Current)
+	}
+	if g := d.Workloads[keyDB].GPU; g == nil || slices.ContainsFunc(g.Util, func(s Sample) bool { return s.V == 99 }) {
+		t.Errorf("db GPU = %+v", g)
+	}
+	for k := range d.Workloads {
+		if k.Name == "report-api" || k.Name == "" {
+			t.Errorf("unexpected workload %s", k.ID())
+		}
+	}
+}
+
+func TestCronPodsRegexps(t *testing.T) {
+	c := cronPods{}
+	for i := range 2000 {
+		name := fmt.Sprintf("cronjob-with-a-long-name-%04d", i)
+		c[podKey{"ns", name + "-29000000-abcde"}] = name
+		c[podKey{"ns", name + "-29000060-fghij"}] = name
+	}
+	c[podKey{"ns", "manual.run"}] = "cronjob-with-a-long-name-0000"
+	res := c.regexps()
+	if len(res) < 2 {
+		t.Fatalf("regexps = %d, want more than one", len(res))
+	}
+	terms := 0
+	for _, r := range res {
+		if len(r) > cronPodRegexBytes {
+			t.Errorf("regex of %d bytes, limit %d", len(r), cronPodRegexBytes)
+		}
+		terms += strings.Count(r, "|") + 1
+		re := regexp.MustCompile("^(?:" + r + ")$")
+		if re.MatchString("other-29000000-abcde") {
+			t.Errorf("regex matches a pod of no CronJob")
+		}
+	}
+	if terms != 2001 {
+		t.Errorf("terms = %d, want one per CronJob plus the pod named by hand", terms)
+	}
+	all := regexp.MustCompile("^(?:" + strings.Join(res, "|") + ")$")
+	for k := range c {
+		if !all.MatchString(k.pod) {
+			t.Errorf("pod %s not matched", k.pod)
+		}
+	}
+	if all.MatchString("manualxrun") {
+		t.Error("the dot of a pod name must be literal")
+	}
+	if got := (cronPods{}).regexps(); len(got) != 0 {
+		t.Errorf("empty map regexps = %v", got)
+	}
+}
+
+func TestCronPodsAggregateAvg(t *testing.T) {
+	c := cronPods{{"ns", "a"}: "nightly", {"ns", "b"}: "nightly"}
+	p := func(name string) Labels { return Labels{"cluster": "c1", "namespace": "ns", "pod": name} }
+	got := c.aggregate([]Series{
+		{Labels: p("a"), Samples: []Sample{{T: testEnd, V: 10}}},
+		{Labels: p("b"), Samples: []Sample{{T: testEnd, V: 30}, {T: testEnd.Add(time.Minute), V: 5}}},
+		{Labels: p("c"), Samples: []Sample{{T: testEnd, V: 99}}},
+	}, "avg")
+	want := []Series{{
+		Labels:  Labels{"cluster": "c1", "namespace": "ns", "workload_kind": hubapi.KindCronJob, "workload": "nightly"},
+		Samples: []Sample{{T: testEnd, V: 20}, {T: testEnd.Add(time.Minute), V: 5}},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("aggregate = %+v, want %+v", got, want)
 	}
 }

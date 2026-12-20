@@ -41,6 +41,9 @@ type Worker struct {
 	Settle time.Duration
 	// Collector, when set, exports the totals after each run.
 	Collector *Collector
+
+	// outages keeps a cluster that is turned off from logging a WARN on each run.
+	outages datasource.Outages
 }
 
 func (w *Worker) now() time.Time {
@@ -93,30 +96,29 @@ func (w *Worker) nextDelay(now time.Time) time.Duration {
 }
 
 // RunOnce brings every live cluster up to the last complete hour (within MaxPerRun) and refreshes
-// the exported totals. A failing cluster does not stop the others.
+// the exported totals. A failing cluster does not stop the others: RunOnce logs its error (once
+// per outage, see datasource.Outages) and does not return it.
 func (w *Worker) RunOnce(ctx context.Context) error {
 	clusters, err := w.DB.liveClusters(ctx)
 	if err != nil {
 		return err
 	}
-	var firstErr error
 	for _, c := range clusters {
 		if err := w.cluster(ctx, c); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			w.log().WarnContext(ctx, "realized savings: cluster", "cluster", c, "err", err)
-			if firstErr == nil {
-				firstErr = fmt.Errorf("cluster %s: %w", c, err)
-			}
+			w.outages.Failed(ctx, w.log(), "realized savings: cluster", c, err)
+			continue
 		}
+		w.outages.OK(ctx, w.log(), "realized savings", c)
 	}
 	if w.Collector != nil {
 		if err := w.Collector.Refresh(ctx, w.DB); err != nil {
 			return err
 		}
 	}
-	return firstErr
+	return nil
 }
 
 func (w *Worker) cluster(ctx context.Context, cluster string) error {

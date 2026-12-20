@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kerf-dev/kerf/internal/hub/datasource"
@@ -238,5 +240,58 @@ func TestHubTargetsDynatrace(t *testing.T) {
 		if strings.Contains(p, "/api/v1/query") {
 			t.Errorf("PromQL proxied for a dynatrace cluster: %s", p)
 		}
+	}
+}
+
+// A bound cluster that is turned off (at night) logs one WARN per outage, DEBUG on the next tries,
+// and one INFO line when it answers again (#127).
+func TestDiscoveryTargetOutageLogsOnce(t *testing.T) {
+	local := &recordingVM{labels: func(string) []string { return nil }, alloc: func(string) []string { return nil }}
+	ls := local.server(t)
+	defer ls.Close()
+	var up atomic.Bool
+	remote := &recordingVM{labels: func(string) []string { return nil }, alloc: func(string) []string { return nil }}
+	rsUp := remote.server(t)
+	defer rsUp.Close()
+	rs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.Error(w, "no route to the cluster", http.StatusBadGateway)
+			return
+		}
+		rsUp.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer rs.Close()
+	m, _ := datasource.NewMatcher("off-at-night", nil)
+	var buf strings.Builder
+	d := &Discovery{VMURL: ls.URL, Log: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Targets: staticTargets{{Cluster: "off-at-night", BaseURL: rs.URL, HTTP: http.DefaultClient, Matcher: m}}}
+	run := func(n int) (above []string) {
+		buf.Reset()
+		for range n {
+			if _, err := d.Nodes(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, l := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			if l != "" && !strings.Contains(l, "level=DEBUG") {
+				above = append(above, l)
+			}
+		}
+		return above
+	}
+
+	if got := run(20); len(got) != 1 || !strings.Contains(got[0], "level=WARN") || !strings.Contains(got[0], "cluster=off-at-night") {
+		t.Fatalf("outage: want one WARN, got %q", got)
+	}
+	if !strings.Contains(buf.String(), "level=DEBUG") {
+		t.Error("repeated failures not logged at DEBUG")
+	}
+	up.Store(true)
+	if got := run(5); len(got) != 1 || !strings.Contains(got[0], "level=INFO") || !strings.Contains(got[0], "cluster is back") {
+		t.Fatalf("recovery: want one INFO, got %q", got)
+	}
+	up.Store(false)
+	if got := run(3); len(got) != 1 || !strings.Contains(got[0], "level=WARN") {
+		t.Fatalf("new outage: want one WARN, got %q", got)
 	}
 }

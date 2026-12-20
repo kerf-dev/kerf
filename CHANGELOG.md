@@ -12,6 +12,22 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Hub, recommender and pricing: a metrics query that gets HTTP `502`, `503` or `504`, or a refused or reset
+  connection, is retried one time after 2 s. A short restart of the metrics backend no longer fails a recommender
+  run or logs a pricing warning. A `4xx` answer (for example `422` "not enough memory") is not retried. The first
+  failure is logged at DEBUG only (#125).
+- Hub and pricing: a cluster whose metrics cannot be reached, for example a cluster that is turned off at night,
+  no longer logs a warning on each try for hours. The realized savings job (`realized savings: cluster`) and the
+  pricing node discovery (`node discovery failed for a bound cluster`) now log the first failure of an outage at
+  WARN, the next ones at DEBUG, and one INFO line `cluster is back` when the cluster answers again (#127).
+- Recommender: the range queries no longer join each Job pod to its CronJob at every step. On clusters with many
+  short-lived Job pods this join made one range query load every Job pod series of the window, and the metrics
+  backend ran out of memory or rejected the query. The recommender now reads the pod-to-CronJob map once per run
+  with an instant query, reads the usage of CronJob pods with a pod-name filter, and joins them in the hub. The
+  recommendations do not change (#126).
+
 ### Documentation
 
 - An example values file for the VictoriaMetrics k8s-stack as the metrics backend

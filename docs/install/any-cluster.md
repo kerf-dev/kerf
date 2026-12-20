@@ -142,10 +142,11 @@ The token of that user comes from a Secret that you create. The file holds no cr
 
 **Memory sizing.** VictoriaMetrics lets queries use about a quarter of `-memory.allowedPercent` (default 60) of the
 `vmsingle` memory limit, so the query budget is about `limit × 0.6 / 4`. One recommender range query needs about
-35 KB per Job pod series in its window (7 days by default), and the recommender sends 2 queries at the same time.
-Keep `2 × 35 KB × (Job pods in 7 days)` below the budget. A 2Gi limit gives about 320 MB, which is enough for about
-4,500 Job pods. The example sets a 3Gi request and an 8Gi limit (about 1.29 GB, about 18,000 Job pods). Clusters with
-few Jobs need much less. Symptoms of a small limit:
+33 KB for each container series that it reads in its window (7 days at a 300 s step by default), and the recommender
+sends 2 queries at the same time. Short-lived pods (for example the pods of CronJobs) add one series each. Keep
+`2 × 33 KB × (container series in 7 days)` below the budget. A 2Gi limit gives about 320 MB, which is enough for about
+4,800 series per query. The example sets a 3Gi request and an 8Gi limit (about 1.29 GB, about 19,000 series per
+query). Small clusters with few short-lived pods need much less. Symptoms of a small limit:
 
 - The recommender log or the datasource test shows HTTP `422` with `not enough memory`.
 - The `vmsingle` pod restarts with reason `OOMKilled`, and the recommender run of that cluster fails.
