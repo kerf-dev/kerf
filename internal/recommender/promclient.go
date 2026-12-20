@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kerf-dev/kerf/internal/httpretry"
 )
 
 // Labels are the labels of a series.
@@ -47,7 +49,7 @@ type PromClient struct {
 func NewPromClient(baseURL string, timeout time.Duration) *PromClient {
 	return &PromClient{
 		BaseURL:           strings.TrimRight(baseURL, "/"),
-		HTTP:              &http.Client{Timeout: timeout},
+		HTTP:              &http.Client{Timeout: timeout, Transport: &httpretry.Transport{}},
 		MaxPointsPerQuery: 2016, // 7 days at 5m; smaller chunks keep VictoriaMetrics within its memory budget
 	}
 }
