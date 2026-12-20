@@ -12,6 +12,11 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-21
+
+A patch release with no database migration, CRD change or new chart value. Upgrade the hub (hub and pricing)
+with your current values. The agents need no upgrade.
+
 ### Fixed
 
 - Hub, recommender and pricing: a metrics query that gets HTTP `502`, `503` or `504`, or a refused or reset
