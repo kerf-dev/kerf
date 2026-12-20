@@ -132,6 +132,36 @@ Do not drop these series with `metric_relabel_configs` or a remote-write filter.
 `label_eks_amazonaws_com_capacity_type`. After a change, re-check readiness
 ([how](single-cluster.md#5-readiness)); the hub repeats its metrics checks every hour.
 
+## VictoriaMetrics k8s-stack as the backend
+
+[`deploy/examples/victoria-metrics/values-k8s-stack.yaml`](../../deploy/examples/victoria-metrics/values-k8s-stack.yaml)
+installs the `victoria-metrics-k8s-stack` chart (0.97.0) as the metrics backend of one workload cluster: a single-node
+`vmsingle`, `vmauth` in front of it, kube-state-metrics with the collectors above, and a read-only user for the hub.
+The token of that user comes from a Secret that you create. The file holds no credential. Validate your copy with
+`helm template` before you install it.
+
+**Memory sizing.** VictoriaMetrics lets queries use about a quarter of `-memory.allowedPercent` (default 60) of the
+`vmsingle` memory limit, so the query budget is about `limit × 0.6 / 4`. One recommender range query needs about
+33 KB for each container series that it reads in its window (7 days at a 300 s step by default), and the recommender
+sends 2 queries at the same time. Short-lived pods (for example the pods of CronJobs) add one series each. Keep
+`2 × 33 KB × (container series in 7 days)` below the budget. A 2Gi limit gives about 320 MB, which is enough for about
+4,800 series per query. The example sets a 3Gi request and an 8Gi limit (about 1.29 GB, about 19,000 series per
+query). Small clusters with few short-lived pods need much less. Symptoms of a small limit:
+
+- The recommender log or the datasource test shows HTTP `422` with `not enough memory`.
+- The `vmsingle` pod restarts with reason `OOMKilled`, and the recommender run of that cluster fails.
+
+**Availability.** With one `vmauth` pod and one `vmsingle` pod, the cluster has no metrics backend while a pod is
+replaced (node consolidation, node replacement). The hub and pricing then log `502` or `503` errors
+(`no healthy upstream`, `all the 1 backends ... are unavailable`), and a recommender run can fail. The example:
+
+- Runs 2 `vmauth` replicas with a PodDisruptionBudget (`minAvailable: 1`).
+- Sets `karpenter.sh/do-not-disrupt: "true"` on the `vmsingle` pod, so that Karpenter does not consolidate its node.
+  Without Karpenter, use a PodDisruptionBudget or the equivalent of your autoscaler.
+
+If an APM agent injects an init container into every pod, exclude the metrics namespace (or set the agent's opt-out
+pod annotation). The init container makes each pod start slower, and the backend is gone for that time.
+
 ## Supply a price table
 
 The chart's default provider is `static`. Without `pricing.prices` it uses the file in its image: approximate AWS

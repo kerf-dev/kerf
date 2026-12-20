@@ -28,6 +28,12 @@ section here. The GitHub Release lists the same section as its highlights, follo
   with an instant query, reads the usage of CronJob pods with a pod-name filter, and joins them in the hub. The
   recommendations do not change (#126).
 
+### Documentation
+
+- An example values file for the VictoriaMetrics k8s-stack as the metrics backend
+  (`deploy/examples/victoria-metrics/values-k8s-stack.yaml`), with `vmsingle` memory sizing and `vmauth`
+  availability guidance in the install and troubleshooting docs (#128, #124, #123).
+
 ## [0.5.3] - 2026-12-20
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.

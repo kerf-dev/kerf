@@ -60,6 +60,12 @@ Stale data and the cluster label are in the [EKS guide](../install/eks.md#10-tro
 
 - **`datasource.reachable` fails.** Use **Admin → Metrics sources → Test**: it runs the metrics checks against the
   datasource and shows `httpStatus` and `error`. Credentials are write-only: to change them, send a new value.
+- **The recommender fails with `422 not enough memory`, or `vmsingle` is `OOMKilled`.** The VictoriaMetrics memory
+  limit is too small for the number of container series in the query window. Raise it:
+  [memory sizing](../install/any-cluster.md#victoriametrics-k8s-stack-as-the-backend).
+- **`502` or `503` from the metrics source for a few minutes** (`no healthy upstream`, `all the 1 backends ... are
+  unavailable`). The single `vmauth` or `vmsingle` pod was replaced. Run 2 `vmauth` replicas with a PDB and keep the
+  `vmsingle` node from consolidation: [availability](../install/any-cluster.md#victoriametrics-k8s-stack-as-the-backend).
 - **Pricing shows "skipped" nodes.** `kerf_pricing_nodes{status="skipped",reason}` names why. The log has the node:
   `kubectl -n kerf logs deploy/pricing`.
 
