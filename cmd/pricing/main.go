@@ -23,6 +23,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/kerf-dev/kerf/internal/httpretry"
 	"github.com/kerf-dev/kerf/internal/pricing"
 )
 
@@ -137,7 +138,8 @@ func run(ctx context.Context, o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	disc := &pricing.Discovery{VMURL: vmURL, VMSource: vmSrc, ClusterRegex: o.clusters, DefaultRegion: o.defaultRegion, Lookback: o.nodeLookback, Log: log}
+	disc := &pricing.Discovery{VMURL: vmURL, VMSource: vmSrc, ClusterRegex: o.clusters, DefaultRegion: o.defaultRegion, Lookback: o.nodeLookback, Log: log,
+		HTTP: &http.Client{Timeout: 30 * time.Second, Transport: &httpretry.Transport{}}}
 	var token *hubToken
 	if o.hubURL != "" {
 		if o.hubTokenFile == "" {
@@ -145,10 +147,10 @@ func run(ctx context.Context, o options, log *slog.Logger) error {
 		}
 		token = newHubToken(o.hubTokenFile, o.hubTokenSrc, log)
 		// The User-Agent tells the hub this service's version (Admin -> Maintenance).
-		hc := &http.Client{Timeout: 60 * time.Second, Transport: userAgent{ua: hubUserAgent()}}
+		hc := &http.Client{Timeout: 60 * time.Second, Transport: &httpretry.Transport{Next: userAgent{ua: hubUserAgent()}}}
 		disc.Targets = &pricing.HubTargets{HubURL: o.hubURL, Token: token.Token, HTTP: hc}
 		if viaHub {
-			disc.HTTP = &http.Client{Timeout: 60 * time.Second, Transport: bearerTransport{next: userAgent{ua: hubUserAgent()}, token: token.Token}}
+			disc.HTTP = &http.Client{Timeout: 60 * time.Second, Transport: &httpretry.Transport{Next: bearerTransport{next: userAgent{ua: hubUserAgent()}, token: token.Token}}}
 		}
 	}
 	exp := pricing.NewExporter(disc, provider, splitter, log)
