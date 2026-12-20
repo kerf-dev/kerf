@@ -14,6 +14,7 @@ COPY cmd/pricing/ cmd/pricing/
 COPY api/v1alpha1/ api/v1alpha1/
 COPY internal/hub/hubapi/ internal/hub/hubapi/
 COPY internal/hub/datasource/ internal/hub/datasource/
+COPY internal/httpretry/ internal/httpretry/
 COPY internal/pricing/ internal/pricing/
 ARG VERSION=dev
 ARG TARGETOS TARGETARCH
