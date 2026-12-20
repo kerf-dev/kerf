@@ -574,3 +574,34 @@ func TestPromClientRetryConnectionRefused(t *testing.T) {
 		t.Errorf("returned after %v: refused connection was not retried", d)
 	}
 }
+
+// Short series (CronJob pods that ran for a few steps) must not reserve the whole window: with
+// 2,017 points per 7 days at 300 s, a full-window slice per series costs about 64 KB.
+func TestPromClientRangeShortSeriesCapacity(t *testing.T) {
+	start := time.Unix(1700000100, 0).UTC() // on the 300 s grid
+	end := start.Add(7 * 24 * time.Hour)
+	const series, points = 1000, 3
+	_, c := newPromServer(t, "/api/v1/query_range", func(n int, _ url.Values) (int, string) {
+		if n > 0 { // the pods ran in the first chunk only
+			return 200, `{"status":"success","data":{"resultType":"matrix","result":[]}}`
+		}
+		res := make([]string, 0, series)
+		for i := range series {
+			ts := start.Unix() + int64(i)*300
+			res = append(res, fmt.Sprintf(`{"metric":{"pod":"p%d"},"values":[[%d,"1"],[%d,"2"],[%d,"3"]]}`, i, ts, ts+300, ts+600))
+		}
+		return 200, `{"status":"success","data":{"resultType":"matrix","result":[` + strings.Join(res, ",") + `]}}`
+	})
+	got, err := c.Range(context.Background(), "q", start, end, 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != series {
+		t.Fatalf("series = %d, want %d", len(got), series)
+	}
+	for _, s := range got {
+		if len(s.Samples) != points || cap(s.Samples) > 2*points {
+			t.Fatalf("%v: len %d cap %d, want len %d and cap <= %d", s.Labels, len(s.Samples), cap(s.Samples), points, 2*points)
+		}
+	}
+}

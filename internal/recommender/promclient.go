@@ -112,7 +112,6 @@ func (c *PromClient) Range(ctx context.Context, query string, start, end time.Ti
 		maxPts = 10000
 	}
 	chunkSteps := maxPts
-	total := int(end.Sub(start)/step) + 1
 	merged := map[string]*Series{}
 	var order []string
 	for s := start; !s.After(end); {
@@ -144,7 +143,7 @@ func (c *PromClient) Range(ctx context.Context, query string, start, end time.Ti
 			k := labelsKey(r.Metric)
 			ser, ok := merged[k]
 			if !ok {
-				ser = &Series{Labels: r.Metric, Samples: make([]Sample, 0, total)}
+				ser = &Series{Labels: r.Metric, Samples: make([]Sample, 0, len(r.Values))} // append grows it for later chunks
 				merged[k] = ser
 				order = append(order, k)
 			}
