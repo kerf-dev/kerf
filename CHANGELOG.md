@@ -12,6 +12,13 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Recommender: the hub ran out of memory during a run on clusters with many short-lived CronJob pods (0.5.4). The
+  metrics client reserved room for every step of the window for each series of a range query, also for a series
+  with a few samples. The per-pod CronJob queries of 0.5.4 return thousands of such series, so one query reserved
+  hundreds of MB. Each series now reserves only the samples it gets (#126).
+
 ## [0.5.4] - 2026-12-21
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub (hub and pricing)
