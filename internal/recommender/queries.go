@@ -17,6 +17,10 @@ type Queries struct {
 	// Binding selects the cluster's series in its datasource and relabels results to Cluster.
 	// nil = label cluster = Cluster, the queries without a binding (byte-identical).
 	Binding *datasource.Matcher
+	// NoCronJobs leaves the CronJob part out of the pod map (PodWorkload). The recommender sets it
+	// for its range queries and joins CronJob pods in Go (CronJobPods): the Job-to-CronJob join
+	// loads every Job pod series of the window at every step.
+	NoCronJobs bool
 }
 
 // WorkloadLabels are the labels identifying a workload in query results.
@@ -26,6 +30,8 @@ const WorkloadLabels = "cluster, namespace, workload_kind, workload"
 // grouped by workload; callers pick the workload they need.
 type Filter struct {
 	Namespace string
+	// Pods is a regex of pod names. Only the per-pod usage selectors (container metrics) use it.
+	Pods string
 }
 
 func (q Queries) matcher() datasource.Matcher {
@@ -48,12 +54,16 @@ func (q Queries) containerSel(f *Filter) string {
 	if f != nil && f.Namespace != "" {
 		extra = append(extra, fmt.Sprintf("namespace=%q", f.Namespace))
 	}
+	if f != nil && f.Pods != "" {
+		extra = append(extra, fmt.Sprintf("pod=~%q", f.Pods))
+	}
 	return q.sel(extra...)
 }
 
 // PodWorkload maps pods to workloads: one series per pod, value 1, with labels
 // cluster, namespace, pod, workload_kind, workload. wrap is applied to every raw selector
 // (e.g. to add last_over_time for instant inventory queries); nil means no wrapping.
+// With NoCronJobs, CronJob pods are not in the map.
 func (q Queries) PodWorkload(f *Filter, wrap func(string) string) string {
 	if wrap == nil {
 		wrap = func(s string) string { return s }
@@ -78,7 +88,21 @@ func (q Queries) PodWorkload(f *Filter, wrap func(string) string) string {
   ),
   "workload_kind", "Deployment", "workload", ".*"
 )`, q.rel(wrap("kube_pod_owner"+s(`owner_kind="ReplicaSet"`))), q.rel(wrap("kube_replicaset_owner"+s(`owner_kind="Deployment"`))))
-	cron := fmt.Sprintf(`label_replace(
+	direct := fmt.Sprintf(`max by (cluster, namespace, pod, workload_kind, workload) (
+  label_replace(
+    label_replace(%s, "workload", "$1", "owner_name", "(.*)"),
+    "workload_kind", "$1", "owner_kind", "(.*)"
+  )
+)`, q.rel(wrap("kube_pod_owner"+s(`owner_kind=~"StatefulSet|DaemonSet"`))))
+	if q.NoCronJobs {
+		return "(\n" + dep + "\nor\n" + direct + "\n)"
+	}
+	return "(\n" + dep + "\nor\n" + q.cronJobMap(s, wrap) + "\nor\n" + direct + "\n)"
+}
+
+// cronJobMap is the CronJob part of PodWorkload: Job pods joined with their Job's CronJob.
+func (q Queries) cronJobMap(s func(extra ...string) string, wrap func(string) string) string {
+	return fmt.Sprintf(`label_replace(
   max by (cluster, namespace, pod, workload) (
     label_replace(%s, "job_name", "$1", "owner_name", "(.*)")
     * on (cluster, namespace, job_name) group_left (workload)
@@ -88,13 +112,13 @@ func (q Queries) PodWorkload(f *Filter, wrap func(string) string) string {
   ),
   "workload_kind", "CronJob", "workload", ".*"
 )`, q.rel(wrap("kube_pod_owner"+s(`owner_kind="Job"`))), q.rel(wrap("kube_job_owner"+s(`owner_kind="CronJob"`))))
-	direct := fmt.Sprintf(`max by (cluster, namespace, pod, workload_kind, workload) (
-  label_replace(
-    label_replace(%s, "workload", "$1", "owner_name", "(.*)"),
-    "workload_kind", "$1", "owner_kind", "(.*)"
-  )
-)`, q.rel(wrap("kube_pod_owner"+s(`owner_kind=~"StatefulSet|DaemonSet"`))))
-	return "(\n" + dep + "\nor\n" + cron + "\nor\n" + direct + "\n)"
+}
+
+// CronJobPods maps every CronJob pod seen within lookback to its CronJob: one series per pod with
+// labels cluster, namespace, pod, workload_kind, workload. Instant query; the recommender resolves
+// it once per run and joins the per-pod range results of CronJob pods in Go.
+func (q Queries) CronJobPods(lookback time.Duration) string {
+	return q.cronJobMap(q.sel, lastOver(lookback))
 }
 
 // join attaches workload labels to a per-pod expression and aggregates by workload and container.
@@ -131,14 +155,16 @@ func (q Queries) MemoryUsage(agg string, f *Filter, step time.Duration) string {
 	return q.join(agg, q.MemoryPerPod(f, step), f)
 }
 
-// ThrottleRatio is the CFS throttling ratio per workload and container (max across pods).
-func (q Queries) ThrottleRatio() string {
+// ThrottlePerPod is the CFS throttling ratio per pod and container.
+func (q Queries) ThrottlePerPod(f *Filter) string {
 	r := promDuration(q.RateWindow)
-	perPod := fmt.Sprintf("(\n  sum by (cluster, namespace, pod, container) (%s)\n  / clamp_min(sum by (cluster, namespace, pod, container) (%s), 1)\n)",
-		q.rel(fmt.Sprintf("rate(container_cpu_cfs_throttled_periods_total%s[%s])", q.containerSel(nil), r)),
-		q.rel(fmt.Sprintf("rate(container_cpu_cfs_periods_total%s[%s])", q.containerSel(nil), r)))
-	return q.join("max", perPod, nil)
+	return fmt.Sprintf("(\n  sum by (cluster, namespace, pod, container) (%s)\n  / clamp_min(sum by (cluster, namespace, pod, container) (%s), 1)\n)",
+		q.rel(fmt.Sprintf("rate(container_cpu_cfs_throttled_periods_total%s[%s])", q.containerSel(f), r)),
+		q.rel(fmt.Sprintf("rate(container_cpu_cfs_periods_total%s[%s])", q.containerSel(f), r)))
 }
+
+// ThrottleRatio is the CFS throttling ratio per workload and container (max across pods).
+func (q Queries) ThrottleRatio() string { return q.join("max", q.ThrottlePerPod(nil), nil) }
 
 // OOMKills is > 0 for every container OOM-killed within window: the KSM last terminated reason
 // was OOMKilled and the container restarted within the window, or the cAdvisor OOM counter grew.
@@ -166,10 +192,16 @@ func (q Queries) Restarts(window time.Duration) string {
 	return q.joinWith("sum", perPod, lastOver(window))
 }
 
+// RunningPerPod is one series per pod that ran during each step (labels cluster, namespace, pod).
+func (q Queries) RunningPerPod(f *Filter, step time.Duration) string {
+	return fmt.Sprintf("max by (cluster, namespace, pod) (%s)",
+		q.rel(fmt.Sprintf("max_over_time(container_memory_working_set_bytes%s[%s])", q.containerSel(f), promDuration(step))))
+}
+
 // RunningPods is the number of pods per workload that ran during each step.
 func (q Queries) RunningPods(step time.Duration) string {
-	return fmt.Sprintf("count by (%s) (\nmax by (cluster, namespace, pod) (%s)\n* on (cluster, namespace, pod) group_left (workload_kind, workload)\n%s\n)",
-		WorkloadLabels, q.rel(fmt.Sprintf("max_over_time(container_memory_working_set_bytes%s[%s])", q.containerSel(nil), promDuration(step))), q.PodWorkload(nil, nil))
+	return fmt.Sprintf("count by (%s) (\n%s\n* on (cluster, namespace, pod) group_left (workload_kind, workload)\n%s\n)",
+		WorkloadLabels, q.RunningPerPod(nil, step), q.PodWorkload(nil, nil))
 }
 
 // Resources returns current requests (metric = "requests") or limits ("limits") per workload,

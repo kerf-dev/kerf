@@ -4,7 +4,9 @@ import (
 	"context"
 	"math"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -98,46 +100,97 @@ func newFixtureQuerier(t testing.TB, q recommender.Queries, cfg recommender.Conf
 		}
 		return l
 	}
-	rangeOf := func(query string, gen func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample, perContainer bool) {
-		f.rng[query] = func(start, end time.Time) []recommender.Series {
-			var out []recommender.Series
-			for _, fx := range fxs {
-				if !perContainer {
-					out = append(out, recommender.Series{Labels: wlLabels(fx, ""), Samples: clip(gen(fx, synth.FixtureContainer{}), start, end)})
-					continue
-				}
-				for _, c := range fx.Containers {
-					if c.Init || c.CPU == nil {
+	// The recommender's range queries leave CronJob pods out (rq); it reads them per pod with a pod
+	// regex and maps them with CronJobPods. A CronJob fixture runs as one pod per step.
+	rq := q
+	rq.NoCronJobs = true
+	cronPod := func(fx *synth.Fixture) string { return fx.Workload + "-29000000-fixture" }
+	var cronJobs []string
+	for _, fx := range fxs {
+		if fx.WorkloadKind == "CronJob" {
+			cronJobs = append(cronJobs, regexp.QuoteMeta(fx.Workload)+"-.+")
+		}
+	}
+	sort.Strings(cronJobs)
+	cronFilter := &recommender.Filter{Pods: strings.Join(cronJobs, "|")}
+	rangeOf := func(query, perPod string, gen func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample, perContainer bool) {
+		serve := func(cron bool) func(start, end time.Time) []recommender.Series {
+			return func(start, end time.Time) []recommender.Series {
+				var out []recommender.Series
+				for _, fx := range fxs {
+					if (fx.WorkloadKind == "CronJob") != cron {
 						continue
 					}
-					out = append(out, recommender.Series{Labels: wlLabels(fx, c.Name), Samples: clip(gen(fx, c), start, end)})
+					labels := func(container string) recommender.Labels {
+						if !cron {
+							return wlLabels(fx, container)
+						}
+						l := recommender.Labels{"cluster": cluster, "namespace": fx.Namespace, "pod": cronPod(fx)}
+						if container != "" {
+							l["container"] = container
+						}
+						return l
+					}
+					if !perContainer {
+						out = append(out, recommender.Series{Labels: labels(""), Samples: clip(gen(fx, synth.FixtureContainer{}), start, end)})
+						continue
+					}
+					for _, c := range fx.Containers {
+						if c.Init || c.CPU == nil {
+							continue
+						}
+						out = append(out, recommender.Series{Labels: labels(c.Name), Samples: clip(gen(fx, c), start, end)})
+					}
+				}
+				return out
+			}
+		}
+		f.rng[query] = serve(false)
+		if len(cronJobs) > 0 {
+			f.rng[perPod] = serve(true)
+		}
+	}
+	rangeOf(rq.CPUUsage("max", nil), q.CPUPerPod(cronFilter), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
+		return samples(fx, c.CPU.Max, nil)
+	}, true)
+	rangeOf(rq.MemoryUsage("max", nil, cfg.Step), q.MemoryPerPod(cronFilter, cfg.Step), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
+		return samples(fx, c.Memory.Max, nil)
+	}, true)
+	rangeOf(rq.RunningPods(cfg.Step), q.RunningPerPod(cronFilter, cfg.Step), func(fx *synth.Fixture, _ synth.FixtureContainer) []recommender.Sample {
+		if fx.WorkloadKind == "CronJob" { // one series per running pod: a step without a pod has no sample
+			var out []recommender.Sample
+			for _, x := range samples(fx, fx.Replicas, nil) {
+				if x.V > 0 {
+					out = append(out, recommender.Sample{T: x.T, V: 1})
 				}
 			}
 			return out
 		}
-	}
-	rangeOf(q.CPUUsage("max", nil), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
-		return samples(fx, c.CPU.Max, nil)
-	}, true)
-	rangeOf(q.MemoryUsage("max", nil, cfg.Step), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
-		return samples(fx, c.Memory.Max, nil)
-	}, true)
-	rangeOf(q.RunningPods(cfg.Step), func(fx *synth.Fixture, _ synth.FixtureContainer) []recommender.Sample {
 		return samples(fx, fx.Replicas, nil)
 	}, false)
-	rangeOf(q.CPUUsage("sum", nil), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
+	rangeOf(rq.CPUUsage("sum", nil), q.CPUPerPod(cronFilter), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
 		return samples(fx, c.CPU.Avg, fx.Replicas)
 	}, true)
-	rangeOf(q.MemoryUsage("sum", nil, cfg.Step), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
+	rangeOf(rq.MemoryUsage("sum", nil, cfg.Step), q.MemoryPerPod(cronFilter, cfg.Step), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
 		return samples(fx, c.Memory.Avg, fx.Replicas)
 	}, true)
-	rangeOf(q.ThrottleRatio(), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
+	rangeOf(rq.ThrottleRatio(), q.ThrottlePerPod(cronFilter), func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.Sample {
 		return samples(fx, c.ThrottleRatio, nil)
 	}, true)
 
 	end := time.Unix(fxs[0].Start+int64(fxs[0].Points*fxs[0].Step), 0).UTC()
 	vs := func(l recommender.Labels, v float64) recommender.VectorSample {
 		return recommender.VectorSample{Labels: l, Sample: recommender.Sample{T: end, V: v}}
+	}
+	f.instant[q.CronJobPods(window+time.Hour)] = func() []recommender.VectorSample {
+		var out []recommender.VectorSample
+		for _, fx := range fxs {
+			if fx.WorkloadKind == "CronJob" {
+				out = append(out, vs(recommender.Labels{"cluster": cluster, "namespace": fx.Namespace, "pod": cronPod(fx),
+					"workload_kind": fx.WorkloadKind, "workload": fx.Workload}, 1))
+			}
+		}
+		return out
 	}
 	perContainer := func(query string, gen func(fx *synth.Fixture, c synth.FixtureContainer) []recommender.VectorSample) {
 		f.instant[query] = func() []recommender.VectorSample {

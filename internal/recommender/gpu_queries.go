@@ -58,14 +58,20 @@ func (q Queries) gpuByWorkload(agg, perPod string, extraBy string) string {
 
 // GPUUtilization is the GPU utilisation in percent per workload and step: the mean over each pod's
 // GPUs, then over the workload's pods.
-func (q Queries) GPUUtilization() string {
-	return q.gpuByWorkload("avg", fmt.Sprintf("avg by (cluster, namespace, pod) (%s)", q.dcgm(DCGMUtilization, nil)), "")
+func (q Queries) GPUUtilization() string { return q.gpuByWorkload("avg", q.GPUUtilizationPerPod(), "") }
+
+// GPUUtilizationPerPod is the mean GPU utilisation in percent per pod and step.
+func (q Queries) GPUUtilizationPerPod() string {
+	return fmt.Sprintf("avg by (cluster, namespace, pod) (%s)", q.dcgm(DCGMUtilization, nil))
 }
 
 // GPUMemoryUsed is the framebuffer used in MiB per workload and step: the busiest GPU of each pod,
 // then the busiest pod.
-func (q Queries) GPUMemoryUsed() string {
-	return q.gpuByWorkload("max", fmt.Sprintf("max by (cluster, namespace, pod) (%s)", q.dcgm(DCGMFramebufUse, nil)), "")
+func (q Queries) GPUMemoryUsed() string { return q.gpuByWorkload("max", q.GPUMemoryUsedPerPod(), "") }
+
+// GPUMemoryUsedPerPod is the framebuffer used in MiB of the busiest GPU per pod and step.
+func (q Queries) GPUMemoryUsedPerPod() string {
+	return fmt.Sprintf("max by (cluster, namespace, pod) (%s)", q.dcgm(DCGMFramebufUse, nil))
 }
 
 // GPUMemoryTotal is the framebuffer size of one GPU in MiB (used plus free) per workload and GPU

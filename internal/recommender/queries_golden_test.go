@@ -35,6 +35,18 @@ func allQueries(q Queries) string {
 	add("OOMKills", q.OOMKills(day))
 	add("Restarts", q.Restarts(day))
 	add("RunningPods", q.RunningPods(5*time.Minute))
+	// The recommender's range queries: the pod map without CronJobs, and the CronJob pods read per
+	// pod (pod regex), joined in Go with the map of CronJobPods.
+	nc := q
+	nc.NoCronJobs = true
+	cronPods := &Filter{Pods: "nightly-.+|manual\\.run"}
+	add("PodWorkload/noCronJobs", nc.PodWorkload(nil, nil))
+	add("CPUUsage/max/noCronJobs", nc.CPUUsage("max", nil))
+	add("CronJobPods", q.CronJobPods(7*day+time.Hour))
+	add("CPUPerPod/cronJobPods", q.CPUPerPod(cronPods))
+	add("ThrottlePerPod/cronJobPods", q.ThrottlePerPod(cronPods))
+	add("RunningPerPod/cronJobPods", q.RunningPerPod(cronPods, 5*time.Minute))
+	add("GPUUtilizationPerPod", q.GPUUtilizationPerPod())
 	add("Resources/requests", q.Resources("requests", false, 0, nil))
 	add("Resources/limits/init/lookback/filter", q.Resources("limits", true, day, f))
 	add("InitContainers", q.InitContainers(day))
