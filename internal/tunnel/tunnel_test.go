@@ -215,47 +215,76 @@ func (w *warnCounter) WithAttrs([]slog.Attr) slog.Handler { return w }
 func (w *warnCounter) WithGroup(string) slog.Handler      { return w }
 
 // TestStandbyReplicaIsNotAFailure: two agent replicas behind one Service. Every other dial reaches the
-// standby, which answers 503 "not the leader". The hub dials again at once and logs no warning.
+// standby, which answers 503 "not the leader" (directly, or with the body dropped by a proxy such as Envoy).
+// The hub dials again at once and logs no warning.
 func TestStandbyReplicaIsNotAFailure(t *testing.T) {
-	leader := NewListener("", StaticToken("t"), func() bool { return true }, quiet)
-	leader.MaxIdle = 50 * time.Millisecond // connections are closed and dialed again often
-	standby := NewListener("", StaticToken("t"), func() bool { return false }, quiet)
-	var dials atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if dials.Add(1)%2 == 1 {
-			standby.ServeHTTP(w, r)
-			return
-		}
-		leader.ServeHTTP(w, r)
+	for _, proxied := range []bool{false, true} {
+		t.Run(map[bool]string{false: "direct", true: "proxy drops body"}[proxied], func(t *testing.T) {
+			leader := NewListener("", StaticToken("t"), func() bool { return true }, quiet)
+			leader.MaxIdle = 50 * time.Millisecond // connections are closed and dialed again often
+			standby := NewListener("", StaticToken("t"), func() bool { return false }, quiet)
+			var dials atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case dials.Add(1)%2 == 0:
+					leader.ServeHTTP(w, r)
+				case proxied:
+					w.Header().Set("Connection", "close")
+					w.WriteHeader(http.StatusServiceUnavailable)
+				default:
+					standby.ServeHTTP(w, r)
+				}
+			}))
+			warns := &warnCounter{}
+			ctx, cancel := context.WithCancel(context.Background())
+			d := &Dialer{Cluster: "c1", URL: srv.URL, Token: StaticToken("t"), Connections: 2, Log: slog.New(warns),
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })}
+			done := make(chan struct{})
+			go func() { _ = d.Run(ctx); close(done) }()
+			t.Cleanup(func() { cancel(); <-done; srv.Close() })
+
+			client := leader.Client()
+			deadline := time.Now().Add(1500 * time.Millisecond)
+			for i := 0; time.Now().Before(deadline); i++ {
+				rctx, rcancel := context.WithTimeout(context.Background(), 900*time.Millisecond)
+				req, _ := http.NewRequestWithContext(rctx, http.MethodGet, BaseURL+"/x", nil)
+				resp, err := client.Do(req)
+				if err != nil {
+					rcancel()
+					t.Fatalf("request %d: %v", i, err)
+				}
+				_, _ = io.ReadAll(resp.Body)
+				resp.Body.Close()
+				rcancel()
+				client.CloseIdleConnections()
+				time.Sleep(60 * time.Millisecond)
+			}
+			if dials.Load() < 6 {
+				t.Fatalf("only %d dials: the test did not exercise the standby", dials.Load())
+			}
+			if n := warns.n.Load(); n != 0 {
+				t.Fatalf("%d warnings for standby answers, want 0", n)
+			}
+		})
+	}
+}
+
+// TestNoLeaderStillWarns: an endpoint that only answers 503 is reported after maxNotLeader tries.
+func TestNoLeaderStillWarns(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	warns := &warnCounter{}
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &Dialer{Cluster: "c1", URL: srv.URL, Token: StaticToken("t"), Connections: 2, Log: slog.New(warns),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })}
+	d := &Dialer{Cluster: "c1", URL: srv.URL, Token: StaticToken("t"), Connections: 1, Log: slog.New(warns), Handler: http.NotFoundHandler()}
 	done := make(chan struct{})
 	go func() { _ = d.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; srv.Close() })
-
-	client := leader.Client()
-	deadline := time.Now().Add(1500 * time.Millisecond)
-	for i := 0; time.Now().Before(deadline); i++ {
-		rctx, rcancel := context.WithTimeout(context.Background(), 900*time.Millisecond)
-		req, _ := http.NewRequestWithContext(rctx, http.MethodGet, BaseURL+"/x", nil)
-		resp, err := client.Do(req)
-		if err != nil {
-			rcancel()
-			t.Fatalf("request %d: %v", i, err)
-		}
-		_, _ = io.ReadAll(resp.Body)
-		resp.Body.Close()
-		rcancel()
-		client.CloseIdleConnections()
-		time.Sleep(60 * time.Millisecond)
+	deadline := time.Now().Add(maxNotLeader*notLeaderRetry + 3*time.Second)
+	for warns.n.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
 	}
-	if dials.Load() < 6 {
-		t.Fatalf("only %d dials: the test did not exercise the standby", dials.Load())
-	}
-	if n := warns.n.Load(); n != 0 {
-		t.Fatalf("%d warnings for standby answers, want 0", n)
+	if warns.n.Load() == 0 {
+		t.Fatal("no warning although no replica ever accepted")
 	}
 }

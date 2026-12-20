@@ -12,6 +12,13 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Hub: the 0.5.2 fix for tunnel warnings did not work behind Contour or another Envoy proxy. Envoy drops the body
+  of a failed upgrade response, so the hub never saw `not the leader` and still logged a warning for each dial
+  that reached the standby agent replica. The hub now treats every `503` answer to a tunnel dial as a possible
+  standby: it dials again after 200 ms, and only 20 such answers in a row count as a failure.
+
 ## [0.5.2] - 2026-12-20
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.
