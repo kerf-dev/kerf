@@ -208,6 +208,11 @@ max by (cluster, namespace, pod, workload_kind, workload) (
 The hub owns the canonical version of these queries; dashboards may use the `kerf_*`
 series instead of re-implementing the joins.
 
+The recommender does not put the CronJob join into its range queries: on a cluster with many
+short-lived Job pods, that join loads every Job pod series of the window at every step. It runs the
+CronJob join once per run as an instant query with `last_over_time(...[window])`, reads the usage of
+these pods with a `pod=~` filter, and joins the two in the hub.
+
 CPU throttling ratio per container:
 
 ```promql

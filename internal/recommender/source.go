@@ -199,6 +199,19 @@ func (s *Source) Load(ctx context.Context, cluster string, end time.Time, window
 		return c
 	}
 
+	// CronJob pods are mapped once per load and joined in Go: the Job-to-CronJob join in every range
+	// query loads every Job pod series of the window at every step, which costs the backend a lot
+	// on clusters with many short-lived Job pods. The map looks back one hour more than the window,
+	// so it also has the pods of the first steps.
+	cronRes, err := data.Instant(ctx, q.CronJobPods(window+time.Hour), end)
+	if err != nil {
+		return nil, fmt.Errorf("cronJobPods: %w", err)
+	}
+	cron := newCronPods(cronRes)
+	cronRegexps := cron.regexps()
+	rq := q // range queries
+	rq.NoCronJobs = true
+
 	// Range queries return large matrices; keep few in flight to bound hub and backend memory.
 	conc := s.Concurrency
 	if conc <= 0 {
@@ -235,35 +248,51 @@ func (s *Source) Load(ctx context.Context, cluster string, end time.Time, window
 		})
 	}
 	instantQ := func(name, query string, apply func(VectorSample)) { instantOn(data, name, query, apply) }
+	// usage runs main (PromQL join without CronJob pods) and perPod on the CronJob pods, which Go
+	// aggregates with agg after g.Wait; apply gets per-workload series from both.
+	var cronJoins []func()
+	usage := func(name, main string, perPod func(*Filter) string, agg string, from time.Time, apply func(Series)) {
+		rangeQ(name, main, from, step, apply)
+		var rows []Series // guarded by mu
+		for i, re := range cronRegexps {
+			rangeQ(fmt.Sprintf("%s(cronjobs %d)", name, i), perPod(&Filter{Pods: re}), from, step, func(r Series) { rows = append(rows, r) })
+		}
+		cronJoins = append(cronJoins, func() {
+			for _, r := range cron.aggregate(rows, agg) {
+				apply(r)
+			}
+		})
+	}
+	memPerPod := func(f *Filter) string { return q.MemoryPerPod(f, step) }
 
-	rangeQ("cpu", q.CPUUsage("max", nil), start, step, func(r Series) {
+	usage("cpu", rq.CPUUsage("max", nil), q.CPUPerPod, "max", start, func(r Series) {
 		if c := container(r.Labels); c != nil {
 			c.CPU = r.Samples
 		}
 	})
-	rangeQ("memory", q.MemoryUsage("max", nil, step), start, step, func(r Series) {
+	usage("memory", rq.MemoryUsage("max", nil, step), memPerPod, "max", start, func(r Series) {
 		if c := container(r.Labels); c != nil {
 			c.Memory = r.Samples
 		}
 	})
-	rangeQ("pods", q.RunningPods(step), start, step, func(r Series) {
+	usage("pods", rq.RunningPods(step), func(f *Filter) string { return q.RunningPerPod(f, step) }, "count", start, func(r Series) {
 		if w := workload(r.Labels); w != nil {
 			w.Pods = r.Samples
 		}
 	})
 	day := end.Add(-24 * time.Hour)
-	rangeQ("cpu24h", q.CPUUsage("sum", nil), day, step, func(r Series) {
+	usage("cpu24h", rq.CPUUsage("sum", nil), q.CPUPerPod, "sum", day, func(r Series) {
 		if c := container(r.Labels); c != nil {
 			c.Used24hCPU = mean(r.Samples)
 		}
 	})
-	rangeQ("memory24h", q.MemoryUsage("sum", nil, step), day, step, func(r Series) {
+	usage("memory24h", rq.MemoryUsage("sum", nil, step), memPerPod, "sum", day, func(r Series) {
 		if c := container(r.Labels); c != nil {
 			c.Used24hMemory = mean(r.Samples)
 		}
 	})
 	risk := end.Add(-cfg.RiskWindow)
-	rangeQ("throttle", q.ThrottleRatio(), risk, step, func(r Series) {
+	usage("throttle", rq.ThrottleRatio(), q.ThrottlePerPod, "max", risk, func(r Series) {
 		if c := container(r.Labels); c != nil {
 			c.Throttle = r.Samples
 		}
@@ -382,6 +411,9 @@ func (s *Source) Load(ctx context.Context, cluster string, end time.Time, window
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
+	for _, f := range cronJoins {
+		f()
+	}
 	// Live values first so they win.
 	for _, f := range inv {
 		f()
@@ -404,7 +436,7 @@ func (s *Source) Load(ctx context.Context, cluster string, end time.Time, window
 			w.HPA = &HPA{Name: k.name, Metrics: ms, Targets: hpaUtil[k], MinReplicas: hpaMin[k], MaxReplicas: hpaMax[k], PeakReplicas: hpaPeak[k]}
 		}
 	}
-	s.loadGPU(ctx, d, data, q, start, end)
+	s.loadGPU(ctx, d, data, q, cron, start, end)
 	if d.Pricing, err = s.loadPricing(ctx, q, end); err != nil {
 		return nil, err
 	}

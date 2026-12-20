@@ -12,6 +12,14 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Recommender: the range queries no longer join each Job pod to its CronJob at every step. On clusters with many
+  short-lived Job pods this join made one range query load every Job pod series of the window, and the metrics
+  backend ran out of memory or rejected the query. The recommender now reads the pod-to-CronJob map once per run
+  with an instant query, reads the usage of CronJob pods with a pod-name filter, and joins them in the hub. The
+  recommendations do not change (#126).
+
 ## [0.5.3] - 2026-12-20
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.
