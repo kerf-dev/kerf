@@ -223,6 +223,16 @@ func Pods(ctx context.Context, r client.Reader, obj client.Object) ([]corev1.Pod
 	return out, nil
 }
 
+// ControllerOwner returns the controller that owns obj as "Kind/name", or "" if none. Such a
+// controller (an operator) reconciles the pod template from its own spec, so a patch to the
+// template would be reverted and re-applied in a loop.
+func ControllerOwner(obj client.Object) string {
+	if ref := metav1.GetControllerOf(obj); ref != nil {
+		return ref.Kind + "/" + ref.Name
+	}
+	return ""
+}
+
 func ownedBy(refs []metav1.OwnerReference, uid types.UID) bool {
 	for _, ref := range refs {
 		if ref.Controller != nil && *ref.Controller && ref.UID == uid {

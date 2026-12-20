@@ -162,6 +162,9 @@ const (
 	// ReasonRolloutUnhealthy: the workload's current rollout is not complete and healthy (a
 	// rollout in progress, a crash-looping new ReplicaSet); the agent retries.
 	ReasonRolloutUnhealthy = "RolloutUnhealthy"
+	// ReasonControllerOwned: another controller (an operator) owns the workload and would revert
+	// every change to its pod template; change the resources in the owning object instead.
+	ReasonControllerOwned = "ControllerOwned"
 	// ReasonPodDisruptionBudget: a PodDisruptionBudget refused the eviction of an OnDelete
 	// StatefulSet pod; the agent retries.
 	ReasonPodDisruptionBudget = "PodDisruptionBudget"

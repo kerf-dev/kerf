@@ -471,6 +471,7 @@ func (w *run) decide() (ctrl.Result, error) {
 		LastAppliedAt: lastApplied, RolledBackAt: rolledBack, Tolerance: r.Cfg.Tolerance,
 		RolledBackResources: w.rolledBackResources(), Disruption: disruption,
 		Paused: w.paused, PauseMessage: w.pauseMsg, Unhealthy: workload.RolloutUnhealthy(w.obj),
+		ControllerOwner: workload.ControllerOwner(w.obj),
 	}
 	w.hpa.guardrailInput(&in)
 	dec := guardrails.Evaluate(in)
@@ -484,7 +485,8 @@ func (w *run) decide() (ctrl.Result, error) {
 	// hub issues a new recommendation id on every run, also when the values stay the same: a new
 	// id whose guardrailed values are the applied ones is adopted as the applied recommendation,
 	// without an applied event, and drift repair goes on.
-	if w.rsr != nil && w.rec != nil && len(auto) > 0 && w.prev.Phase == v1alpha1.PhaseApplied {
+	if w.rsr != nil && w.rec != nil && len(auto) > 0 && w.prev.Phase == v1alpha1.PhaseApplied &&
+		dec.Reason != v1alpha1.ReasonControllerOwned { // owned: reported as blocked below, never re-applied
 		switch {
 		case w.rsr.Status.AppliedRecommendationID == w.rec.ID:
 			w.reason, w.message = v1alpha1.ReasonRecommendationApplied, "recommended values are live"
@@ -639,7 +641,8 @@ func (w *run) liveValues() []v1alpha1.ContainerResources {
 func (w *run) keepLive() (ctrl.Result, error) {
 	r := w.r
 	own := w.ownedTargets()
-	if len(own) == 0 || r.Cfg.ReadOnly || w.frozen {
+	if len(own) == 0 || r.Cfg.ReadOnly || w.frozen || workload.ControllerOwner(w.obj) != "" {
+		// A controller-owned workload: its owner reverts the template, so re-applying loops.
 		return ctrl.Result{}, nil
 	}
 	// The health watch may have rolled this change back a moment ago and the cached RSR
@@ -1323,7 +1326,8 @@ func isBlockedReason(r string) bool {
 	case v1alpha1.ReasonLearningPeriod, v1alpha1.ReasonLowConfidence, v1alpha1.ReasonCooldown, v1alpha1.ReasonHPACoupled,
 		v1alpha1.ReasonThrottled, v1alpha1.ReasonOOMKilled, v1alpha1.ReasonFreezeWindow, v1alpha1.ReasonOutsideMaintenanceWindow,
 		v1alpha1.ReasonUnsupportedNode, v1alpha1.ReasonRestartPolicyRequired, v1alpha1.ReasonHubUnreachable,
-		v1alpha1.ReasonSingleReplicaUnsafe, v1alpha1.ReasonPodDisruptionBudget, v1alpha1.ReasonPaused, v1alpha1.ReasonRolloutUnhealthy:
+		v1alpha1.ReasonSingleReplicaUnsafe, v1alpha1.ReasonPodDisruptionBudget, v1alpha1.ReasonPaused, v1alpha1.ReasonRolloutUnhealthy,
+		v1alpha1.ReasonControllerOwned:
 		return true
 	}
 	return false
