@@ -12,6 +12,13 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Hub and pricing: a cluster whose metrics cannot be reached, for example a cluster that is turned off at night,
+  no longer logs a warning on each try for hours. The realized savings job (`realized savings: cluster`) and the
+  pricing node discovery (`node discovery failed for a bound cluster`) now log the first failure of an outage at
+  WARN, the next ones at DEBUG, and one INFO line `cluster is back` when the cluster answers again (#127).
+
 ## [0.5.3] - 2026-12-20
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current values.
