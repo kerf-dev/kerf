@@ -12,6 +12,17 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-21
+
+A patch release with no database migration, CRD change or new chart value. Upgrade the hub (web UI) with your
+current values. The agents need no upgrade.
+
+### Fixed
+
+- Web UI: on the workload page, the Δ column of a container card overflowed into the next card when the Live column
+  showed. Container cards now stack when the Live column shows, a narrow card scrolls sideways, and values such as
+  `30 MiB` stay on one line.
+
 ## [0.5.5] - 2026-12-21
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub with your current
