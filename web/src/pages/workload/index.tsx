@@ -375,11 +375,13 @@ function ResourceRow({
           {label}
         </span>
       </td>
-      <td className="px-3 py-2 text-right font-mono text-xs text-muted-foreground tabular">{fmt(cur)}</td>
+      <td className="px-3 py-2 text-right font-mono text-xs whitespace-nowrap text-muted-foreground tabular">
+        {fmt(cur)}
+      </td>
       {live !== undefined ? (
         <td
           className={cn(
-            'px-3 py-2 text-right font-mono text-xs tabular',
+            'px-3 py-2 text-right font-mono text-xs whitespace-nowrap tabular',
             now !== cur && 'font-medium text-primary',
           )}
           data-testid={`live-${kind}-${resource}`}
@@ -387,7 +389,7 @@ function ResourceRow({
           {live ? fmt(now) : '—'}
         </td>
       ) : null}
-      <td className="px-3 py-2 text-right font-mono text-xs font-medium tabular">
+      <td className="px-3 py-2 text-right font-mono text-xs font-medium whitespace-nowrap tabular">
         {removed ? <span className="text-warning">remove</span> : fmt(rec)}
       </td>
       <td className="py-2 pl-3 text-right">
@@ -415,11 +417,12 @@ function ContainersCard({ w }: { w: WorkloadDetail }) {
         </div>
       </CardHeader>
       <CardContent
-        className={cn('grid gap-4 pt-3', rec.containers.length > 1 && 'lg:grid-cols-2')}
+        // With the Live column the table has 5 columns and is too wide for two cards side by side.
+        className={cn('grid gap-4 pt-3', rec.containers.length > 1 && !lives && 'lg:grid-cols-2')}
         data-testid="containers"
       >
         {rec.containers.map((c) => (
-          <div key={c.name} className="rounded-lg border p-3.5">
+          <div key={c.name} className="min-w-0 overflow-x-auto rounded-lg border p-3.5">
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate font-mono text-[13px] font-medium">{c.name}</span>
