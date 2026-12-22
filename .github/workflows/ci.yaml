@@ -86,7 +86,7 @@ jobs:
         run: echo "::error::the changes job did not succeed, so nothing can be skipped"; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.RUN == 'true'
         with:
           go-version-file: go.mod
@@ -151,7 +151,7 @@ jobs:
         run: echo "::error::the changes job did not succeed, so nothing can be skipped"; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.RUN == 'true'
         with:
           node-version: 26
@@ -211,7 +211,7 @@ jobs:
         run: echo "::error::the changes job did not succeed, so nothing can be skipped"; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.RUN == 'true'
         with:
           node-version: 26
@@ -237,11 +237,11 @@ jobs:
         run: echo "::error::the changes job did not succeed, so nothing can be skipped"; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         if: env.RUN == 'true'
         with:
           version: ${{ env.HELM_VERSION }}
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.RUN == 'true'
         with:
           go-version-file: go.mod   # also caches the module and build caches
@@ -289,19 +289,19 @@ jobs:
         run: echo "::error::the changes job did not succeed, so nothing can be skipped"; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         if: env.RUN == 'true'
         with:
           version: ${{ env.HELM_VERSION }}
       # Exposes the Actions cache credentials to later steps, for buildx's type=gha cache (RELEASE_CACHE).
-      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
         if: env.RUN == 'true'
       # The Go images copy binaries that Go cross-compiles on the runner (make release-bins), so the Go caches
       # make the image build fast. Main saves them (linux amd64 and arm64); pull
       # requests and release tags restore the newest main entry. The release's publish job restores the same key.
       # The paths are the go job's paths (golangci-lint included): actions/cache versions an entry by its paths,
       # so the go- fallback below matches only with the same list.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.RUN == 'true'
         with:
           go-version-file: go.mod
