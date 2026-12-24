@@ -45,6 +45,7 @@ It uses the web UI's Playwright Chromium and `@fontsource-variable` packages; co
 ## Sitemaps
 
 `sitemap.xml` lists the homepage: set its `<lastmod>` when the page's content changes. The documentation has its own
-sitemap, `/docs/sitemap.xml`, written by the Pages workflow (`tools/docs-sitemap.mjs`) from the sitemap of the version
-the `latest` alias points at. mike publishes one sitemap per version and none at `/docs/`; the dev build is `noindex`
+sitemap, `/docs/sitemap.xml`, written by the Pages workflow (`tools/docs-sitemap.mjs`) from the sitemap of
+`/docs/latest/`, a copy of the current release.
+mike publishes one sitemap per version and none at `/docs/`; the dev build is `noindex`
 and older minors are not advertised. `robots.txt` names both files.

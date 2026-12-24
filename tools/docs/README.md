@@ -63,6 +63,10 @@ there is no final release. Every version is built with this checkout's `mkdocs.y
 the tag's `docs/`; navigation entries for pages that an older release does not have are dropped. `mike` assembles
 the versions in a scratch repository and writes `versions.json`, which drives the version switch.
 
+`latest` is a full copy, and every version names the page under `/docs/latest/` as its canonical URL, so search
+engines keep one address for a page across releases. A page that the latest release does not have keeps its own
+version as canonical (`hooks.py`).
+
 ## Publishing
 
 [`.github/workflows/pages.yaml`](../../.github/workflows/pages.yaml) builds the site and the docs together and
