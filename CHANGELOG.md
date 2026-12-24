@@ -12,6 +12,11 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+A minor release with no database migration, CRD change or new chart value. No upgrade is required for a running
+installation: the changes are in the documentation site and the web UI development server.
+
 ### Security
 
 - Web UI development server: Vite 7.3.8 fixes a remote code execution when the dev server is exposed to a network
