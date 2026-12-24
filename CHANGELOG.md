@@ -12,6 +12,11 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation site: `/docs/latest/` serves the pages of the newest release instead of redirecting to its version,
+  and every version names that page as its canonical URL, so search results keep one address across releases.
+
 ## [0.5.6] - 2026-12-21
 
 A patch release with no database migration, CRD change or new chart value. Upgrade the hub (web UI) with your

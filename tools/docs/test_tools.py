@@ -24,6 +24,15 @@ def w(n: str) -> str:
     return "W" + "O" + "-" + n
 
 
+class CanonicalTest(unittest.TestCase):
+    def test_own_version(self):
+        for site_url in ("https://getkerf.dev/docs/latest", "https://getkerf.dev/docs/latest/"):
+            self.assertEqual(hooks.own_canonical("https://getkerf.dev/docs/latest/operate/new/", site_url, "dev"),
+                             "https://getkerf.dev/docs/dev/operate/new/")
+            self.assertEqual(hooks.own_canonical("https://getkerf.dev/docs/latest/", site_url, "0.3"),
+                             "https://getkerf.dev/docs/0.3/")
+
+
 class ScrubTest(unittest.TestCase):
     def test_table(self):
         cases = {

@@ -6,6 +6,7 @@ CONTRIBUTING.md). This module makes the same sources work as a site:
 * links that leave docs/ (and links to a directory) become links to github.com/kerf-dev/kerf at the ref being built;
 * navigation entries whose file does not exist in this version of docs/ are dropped (older releases have fewer pages);
 * pages that no navigation entry lists are added under "More", so a new page is never lost;
+* a page that the latest release does not have keeps its own version as canonical URL, not latest/;
 * the site's fonts, favicon and logos are copied into the build (not duplicated in git).
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path, PurePosixPath
 
 log = logging.getLogger("mkdocs.hooks.kerf")
@@ -129,7 +131,21 @@ def on_config(config):
     return config
 
 
+def own_canonical(canonical_url: str, site_url: str, version: str) -> str:
+    """canonical_url (under site_url, which ends in latest/) moved to the same page of `version`."""
+    base = site_url.rstrip("/").rsplit("/", 1)[0]
+    return f"{base}/{version}/{canonical_url[len(site_url.rstrip('/')) + 1:]}"
+
+
 def on_page_markdown(markdown, page, config, files):
+    # A new page (dev) or a removed one (an older release) has no counterpart under latest/.
+    version = os.environ.get("MIKE_DOCS_VERSION")  # set by mike; unset in `mkdocs build` and `serve`
+    if version and page.canonical_url:
+        latest = os.environ.get("KERF_DOCS_LATEST_REF")
+        repo = Path(config["config_file_path"]).resolve().parent
+        if not latest or subprocess.run(["git", "cat-file", "-e", f"{latest}:docs/{page.file.src_uri}"],
+                                        cwd=repo, capture_output=True).returncode != 0:
+            page.canonical_url = own_canonical(page.canonical_url, config["site_url"], version)
     return rewrite_links(markdown, page.file.src_uri, Path(config["docs_dir"]))
 
 

@@ -48,6 +48,10 @@ theme:
 
 plugins:
   - search
+  # Every version names the same page under /docs/latest/ as canonical, so a release does not move the URLs
+  # that search engines know (tools/docs/build_site.py publishes `latest` as a copy of the newest release).
+  - mike:
+      canonical_version: latest
 
 markdown_extensions:
   - admonition

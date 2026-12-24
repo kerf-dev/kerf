@@ -7,7 +7,8 @@ Versions published:
   dev      the docs/ of this checkout (main), noindex
   X.Y      one per minor release: the docs/ of the newest tag vX.Y.* (a release candidate counts until the final
            release exists), the newest three minors
-  latest   an alias of the newest stable minor; while there is no final release, the newest release candidate
+  latest   a copy of the newest stable minor; while there is no final release, of the newest release candidate.
+           Its URLs are the canonical ones (mkdocs.yml, plugins.mike) and do not change with a release.
 
 Every version is built with the mkdocs.yml of this checkout (so one theme for all), with docs_dir pointing at that
 tag's docs/. `mike` assembles them and writes versions.json (the version switch). It runs against a scratch git
@@ -124,6 +125,9 @@ def main() -> int:
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
+    # hooks.py needs to know which pages `latest` has; every mkdocs run below inherits it.
+    os.environ["KERF_DOCS_LATEST_REF"] = latest.name if latest else ""
+
     with tempfile.TemporaryDirectory(prefix="kerf-docs-") as tmp_s:
         tmp = Path(tmp_s)
         repo = tmp / "mike"  # scratch repository that mike commits the versions to
@@ -146,12 +150,12 @@ def main() -> int:
             try:
                 drop_unpublished(src / "docs")
                 aliases = ["latest"] if latest and t.name == latest.name else []
-                mike("deploy", "--alias-type", "redirect", "--update-aliases", "--title", t.name.lstrip("v"),
+                mike("deploy", "--alias-type", "copy", "--update-aliases", "--title", t.name.lstrip("v"),
                      t.minor_id, *aliases,
                      env={"KERF_DOCS_DIR": str(src / "docs"), "KERF_DOCS_REF": t.name})
             finally:
                 git("worktree", "remove", "--force", str(src))
-        mike("deploy", "--alias-type", "redirect", "--title", "dev (main)", "dev",
+        mike("deploy", "--title", "dev (main)", "dev",
              env={"KERF_DOCS_REF": "main", "KERF_DOCS_STRICT": "true", "KERF_DOCS_NOINDEX": "true"})
         mike("set-default", "latest" if latest else "dev")
         archive = tmp / "docs.tar"
