@@ -12,6 +12,11 @@ section here. The GitHub Release lists the same section as its highlights, follo
 
 ## [Unreleased]
 
+### Security
+
+- Web UI development server: Vite 7.3.8 fixes a remote code execution when the dev server is exposed to a network
+  (GHSA-p4f5-76q4-ffq7). The released images do not run it.
+
 ### Changed
 
 - Documentation site: `/docs/latest/` serves the pages of the newest release instead of redirecting to its version,
