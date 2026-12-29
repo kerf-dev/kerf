@@ -20,7 +20,7 @@ COPY . .
 ARG VERSION=dev
 RUN KERF_VERSION=${VERSION} npm run build
 
-FROM nginx:1.30-alpine-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55
+FROM nginx:1.31-alpine-slim@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865
 # Pick up resolvers from /etc/resolv.conf for the runtime `resolver` directive. Templates render into
 # /tmp/conf.d (writable), which nginx.conf includes; the stock /etc/nginx/conf.d is not read.
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
